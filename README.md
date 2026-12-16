@@ -18,6 +18,26 @@
 
 **DynOpt-Master** 将大模型与科研运行循环、数学符号推导、受限算力沙盒、物理/博弈硬校验与学术成稿流水线结合，覆盖 **ODE 最优控制、脉冲/冲量控制、微分博弈（零和/非零和）、PDE 边界控制、随机 BSDE/SHJB、平均场博弈（MFG/MFC）、强化学习控制以及物理信息神经算子（PINN / FNO / DeepONet / PIOL）** 全链路科研任务。
 
+### 科研工作台界面展示
+
+<p align="center">
+  <img src="docs/assets/showcase-workbench.png" alt="DynOpt-Master 科研工作台主界面" width="100%" />
+  <br />
+  <sub>主工作台：常用科研工作流、Harness 运行状态、8 角色专家协同与模型/权限快速切换</sub>
+</p>
+
+<p align="center">
+  <img src="docs/assets/showcase-paper-templates.png" alt="学术框架图与 14 类国际出版商 LaTeX 模板面板" width="100%" />
+  <br />
+  <sub>学术框架图与论文面板：内置 14 类国际出版商 / 顶会官方原版 LaTeX 模板与四重确定性审计</sub>
+</p>
+
+<p align="center">
+  <img src="docs/assets/showcase-rag.png" alt="本地科研文献库 Hybrid RAG 面板" width="100%" />
+  <br />
+  <sub>本地科研文献库 Hybrid RAG：双栏公式保护切块、BM25 + 向量 RRF 融合与零 Token 混合检索</sub>
+</p>
+
 ---
 
 ## 一、核心架构与框架设计
