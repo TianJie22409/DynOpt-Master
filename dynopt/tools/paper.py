@@ -1960,12 +1960,72 @@ def _extract_norm_sections(text: str, section_query: str) -> str:
     return text
 
 
+_UNIVERSAL_LAUNCH_PRINCIPLE_KEYWORDS: tuple[str, ...] = (
+    "launch_principle",
+    "launch_event",
+    "anti_defensive",
+    "defensive_writing",
+    "发布会原则",
+    "避免防御性写作",
+    "防防御性写作",
+    "防御性写作",
+)
+
+_DEFENSIVE_WRITING_PATTERNS: tuple[tuple[str, str], ...] = (
+    (r"遗憾的是|令人遗憾", "避免使用情绪化自我削弱措辞（「遗憾的是/令人遗憾」）"),
+    (r"仍明显落后|明显落后于|仍处于劣势|仍有较大差距|未能超越", "不占优指标不说“落后/输”，改从目标差异或合理权衡解释"),
+    (r"效果有限|表现不佳|提升有限|改善有限|略有不足", "禁止自我矮化表达（「效果有限/表现不佳」），围绕最强优势正面陈述"),
+    (r"\b(?:unfortunately|regrettably|sadly|disappointingly)\b", "Avoid apologetic/self-weakening adverbs (unfortunately/regrettably)"),
+    (r"\bstill\s+lags?\s+(?:significantly|clearly|far)\s+behind\b|\bclearly\s+inferior\b", "Reframe non-leading metrics via objective differences or principled trade-offs rather than admitting defeat"),
+    (r"\blimited\s+effectiveness\b|\bfails?\s+to\s+outperform\b|\bfalls?\s+short\s+of\b|\bour\s+method\s+struggles?\s+to\b", "Remove self-defeating phrasing and lead with core verified advantages"),
+)
+
+
+def _scan_defensive_writing_phrases(tex_text: str) -> list[dict[str, str]]:
+    """确定性扫描论文正文中的防御性/自我削弱措辞（跳过注释与公式块）。"""
+    prose = re.sub(
+        r"\$\$[\s\S]*?\$\$|\$[^$\n]+\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]"
+        r"|\\begin\{(?:equation|align|gather|multline|thebibliography)\*?\}[\s\S]*?\\end\{(?:equation|align|gather|multline|thebibliography)\*?\}"
+        r"|\\cite[a-z]*\*?\{[^}]*\}",
+        " ",
+        tex_text,
+    )
+    hits: list[dict[str, str]] = []
+    seen_matches: set[str] = set()
+    for pat, advice in _DEFENSIVE_WRITING_PATTERNS:
+        for m in re.finditer(pat, prose, flags=re.IGNORECASE):
+            matched_text = m.group(0).strip()
+            key = matched_text.lower()
+            if key in seen_matches:
+                continue
+            seen_matches.add(key)
+            hits.append({"phrase": matched_text, "advice": advice})
+    return hits
+
+
 def read_writing_norm_content(
     norm_id: str = DEFAULT_WRITING_NORM_ID,
     *,
     section: str = "",
 ) -> dict[str, Any]:
-    """L2/L3 渐进读取：section 留空返回 L2 总体论文架构（NORM.md）；传入 section 时仅加载该节对应的 L3 reference 细则。"""
+    """L2/L3 渐进读取：section 留空返回 L2 总体论文架构（NORM.md）；传入 section 时仅加载该节对应的 L3 reference 细则（支持通用发布会原则）。"""
+    sec_q = (section or "").strip()
+    if sec_q and any(kw in sec_q.lower() for kw in _UNIVERSAL_LAUNCH_PRINCIPLE_KEYWORDS):
+        principle_file = get_writing_norms_dir() / "_anti_defensive_writing.md"
+        if principle_file.is_file():
+            p_text = principle_file.read_text(encoding="utf-8", errors="replace").strip()
+            return {
+                "status": "ok",
+                "level": "universal_principle",
+                "norm_id": (norm_id or DEFAULT_WRITING_NORM_ID),
+                "title": "避免防御性写作规则（发布会原则）",
+                "ref_id": "_anti_defensive_writing",
+                "ref_title": "避免防御性写作规则（发布会原则 / Launch-Event Writing Principle）",
+                "section_filter": sec_q,
+                "char_count": len(p_text),
+                "content": p_text,
+            }
+
     item = _resolve_writing_norm_item(norm_id)
     if item is None:
         avail = [it["norm_id"] for it in discover_writing_norms()]
@@ -1974,7 +2034,6 @@ def read_writing_norm_content(
             "message": f"未找到写作规范 `{norm_id}`；当前内置规范：{avail}",
         }
 
-    sec_q = (section or "").strip()
     if item["layout"] == "skill_package":
         refs = item.get("references") or []
         ref_index = [{"ref_id": r["ref_id"], "title": r["title"], "char_count": r["char_count"]} for r in refs]
@@ -2261,6 +2320,21 @@ def run_writing_norm_compliance_audit(
     else:
         passed_checks.append("零未填补占位符残留")
 
+    # 4. 避免防御性写作（发布会原则）措辞扫描
+    defensive_hits = _scan_defensive_writing_phrases(combined_tex)
+    defensive_writing_warnings: list[str] = []
+    if defensive_hits:
+        phrases_preview = "、".join(h["phrase"] for h in defensive_hits[:8])
+        msg = f"检测到防御性/自我削弱措辞（违反发布会原则）：{phrases_preview}"
+        defensive_writing_warnings.append(msg)
+        warnings.append(msg)
+        fix_hints.append(
+            "请遵循「避免防御性写作·发布会原则」改写上述表达（可调 load_writing_norm_section(section='launch_principle') 查看中英改写对照）："
+            "不占优结果从目标差异或合理权衡解释，主动点明核心优势，严禁替审稿人总结弱点。"
+        )
+    else:
+        passed_checks.append("零防御性自我削弱措辞（符合发布会原则）")
+
     return {
         "status": "ok",
         "norm_id": item["norm_id"],
@@ -2272,6 +2346,7 @@ def run_writing_norm_compliance_audit(
         "passed_checks": passed_checks,
         "violations": violations,
         "warnings": warnings,
+        "defensive_writing_warnings": defensive_writing_warnings,
         "fix_hints": fix_hints,
     }
 

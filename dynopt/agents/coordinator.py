@@ -53,6 +53,11 @@ from dynopt.skills import list_local_skills, load_local_skill
 from dynopt.streaming import with_human_style
 from dynopt.tools.academic import download_and_ingest_arxiv, verify_citation_doi
 from dynopt.tools.analysis import run_python_analysis
+from dynopt.tools.background_jobs import (
+    get_background_job_status,
+    make_cancel_background_job_tool,
+    make_start_background_job_tool,
+)
 from dynopt.tools.document import read_document_file
 from dynopt.tools.interaction import ask_user_options
 from dynopt.tools.local_files import list_local_directory, read_local_file
@@ -104,6 +109,8 @@ COORDINATOR_INSTRUCTIONS = r"""你是 DynOpt-Master 的科研总控主管（Coor
     - `diagrams/`：全部可编辑 `.pptx` 方法框架图、高分 PNG/PDF 导出及构造脚本；
     - `manuscript/`：完整的官方 LaTeX 投稿工程（`.tex`、`sections/`、`refs.bib`、官方 `.cls`/`.sty`、编译好的 `main.pdf` 与 arXiv 上传包）。
     最终交付时，务必用可点击 Markdown 链接逐一列明 `manuscript/`、`code/`、`results/`、`figures/`、`diagrams/` 中实际落盘的全部交付文件路径。
+12. 论文起草、改稿与实验叙事遵循「避免防御性写作·发布会原则」：在严守真实数值不造假前提下，论文是发布会不是工作汇报——只围绕最强优势组织叙事，不写试错过程流水账；禁用“遗憾的是/仅/仍明显落后/效果有限”等自我削弱措辞，不替审稿人总结弱点；打不赢的指标不设为主赛场而换评价维度或比较口径，不占优结果从目标差异或合理权衡解释；正文主动点明图表核心优势，删除无论证职责的实验；摘要引言按“问题→缺口→思路→最硬结果”推进，结论只强化记忆点不突然自我否定。
+13. 长耗时训练与长时间代码运行的异步后台模式：当用户需要运行 PyTorch / PINN / Deep BSDE / RL 训练、多随机种子批量实验或预计运行超过 30 秒的代码时，先把脚本整理写入 `code/`，再用 `start_background_job(command=..., label=..., expected_outputs=..., on_complete_instruction=..., auto_resume=True)` 放后台跑；启动成功后只需简洁告知用户任务已在后台运行、完成后系统会自动唤醒你读取结果并继续汇报，随后立刻结束本轮回答，严禁死等或用 sleep 循环轮询。查询实时日志用 `get_background_job_status`，终止释放显存用 `cancel_background_job`。
 """
 
 
@@ -262,6 +269,9 @@ def build_research_team(
                 search_workspace_code,
                 make_edit_workspace_file_tool(pol),
                 make_workspace_command_tool(pol),
+                make_start_background_job_tool(pol),
+                get_background_job_status,
+                make_cancel_background_job_tool(pol),
                 run_python_analysis,
                 read_document_file,
                 read_local_file,

@@ -59,6 +59,130 @@ _BRACKET_CITATION_RE = re.compile(
 )
 _BOOK_TITLE_UNDERSCORE_RE = re.compile(r"《([^《》\n]*_[^《》\n]*)》")
 
+# 泄露到正文中的底层模型内部工具调用标记（DeepSeek DSML / tool▁calls / Qwen / MiniMax / XML function_calls）
+_LEAKED_TOOL_OPEN_SPECS: list[tuple[re.Pattern[str], re.Pattern[str]]] = [
+    (
+        re.compile(r"<\s*(?:[|｜]\s*){1,2}DSML\s*(?:[|｜]\s*){1,2}(?:function_)?calls?\b[^>]*>", re.IGNORECASE),
+        re.compile(r"</\s*(?:[|｜]\s*){1,2}DSML\s*(?:[|｜]\s*){1,2}(?:function_)?calls?\s*>", re.IGNORECASE),
+    ),
+    (
+        re.compile(r"<\s*(?:[|｜]\s*){1,2}DSML\s*(?:[|｜]\s*){1,2}invoke\b[^>]*>", re.IGNORECASE),
+        re.compile(r"</\s*(?:[|｜]\s*){1,2}DSML\s*(?:[|｜]\s*){1,2}invoke\s*>", re.IGNORECASE),
+    ),
+    (
+        re.compile(r"<\s*[|｜]\s*tool[▁_]calls?[▁_]begin\s*[|｜]\s*>", re.IGNORECASE),
+        re.compile(r"<\s*[|｜]\s*tool[▁_]calls?[▁_]end\s*[|｜]\s*>", re.IGNORECASE),
+    ),
+    (
+        re.compile(r"<minimax:tool_call\b[^>]*>", re.IGNORECASE),
+        re.compile(r"</minimax:tool_call\s*>", re.IGNORECASE),
+    ),
+    (
+        re.compile(r"<tool_call\b[^>]*>", re.IGNORECASE),
+        re.compile(r"</tool_call\s*>", re.IGNORECASE),
+    ),
+    (
+        re.compile(r"<function_calls\b[^>]*>", re.IGNORECASE),
+        re.compile(r"</function_calls\s*>", re.IGNORECASE),
+    ),
+]
+
+_LEAKED_TOOL_OPEN_ANY_RE = re.compile(
+    r"<\s*(?:[|｜]\s*){1,2}DSML\s*(?:[|｜]\s*){1,2}(?:function_)?calls?\b[^>]*>"
+    r"|<\s*(?:[|｜]\s*){1,2}DSML\s*(?:[|｜]\s*){1,2}invoke\b[^>]*>"
+    r"|<\s*[|｜]\s*tool[▁_]calls?[▁_]begin\s*[|｜]\s*>"
+    r"|<minimax:tool_call\b[^>]*>"
+    r"|<tool_call\b[^>]*>"
+    r"|<function_calls\b[^>]*>",
+    re.IGNORECASE,
+)
+
+# 孤立残留的 DSML 内部子标签（例如偶发截断的 parameter/invoke 闭合标签）
+_STRAY_DSML_TAG_RE = re.compile(
+    r"</?\s*(?:[|｜]\s*){1,2}DSML\s*(?:[|｜]\s*){1,2}[a-zA-Z_]+(?:\s+[^>]*)?>",
+    re.IGNORECASE,
+)
+
+# 可能处于流式分块边界的未闭合工具标记前缀（用于缓冲等待下一块，绝不提前漏出 "< | | DSML"）
+_LEAKED_XML_PREFIX_TARGETS: tuple[str, ...] = ("minimax:tool_call", "tool_call", "function_calls")
+
+
+def _find_partial_leaked_tool_prefix(buf: str) -> int:
+    """若 buf 末尾存在未闭合的 DSML/XML 伪工具调用起始前缀，返回 `<` 索引；否则返回 -1。"""
+    lt = buf.rfind("<")
+    if lt == -1 or len(buf) - lt > 64:
+        return -1
+    tail = buf[lt:]
+    if ">" in tail or "\n" in tail:
+        return -1
+    inner = tail[1:].lstrip()
+    if not inner:
+        return lt
+    if inner[0] in ("|", "｜"):
+        return lt
+    low = inner.lstrip("/").lstrip().lower()
+    if not low:
+        return lt
+    for target in _LEAKED_XML_PREFIX_TARGETS:
+        if target.startswith(low) or low.startswith(target):
+            return lt
+    return -1
+
+
+def strip_leaked_tool_markup(text: str) -> tuple[str, bool]:
+    """剥离正文（非围栏代码块）中泄露的 DSML / XML 伪工具调用块，返回 (清洗后文本, 是否检测到泄露)。"""
+    if not text:
+        return "", False
+
+    # 保护围栏代码块 ```...```，避免误伤技术文档中的示例代码
+    saved_fences: list[str] = []
+
+    def _stash_fence(m: re.Match[str]) -> str:
+        idx = len(saved_fences)
+        saved_fences.append(m.group(0))
+        return f"\x00FENCE{idx}\x00"
+
+    work = re.sub(r"```[\s\S]*?```", _stash_fence, text)
+    found = False
+
+    while True:
+        earliest_match: Optional[re.Match[str]] = None
+        earliest_end_re: Optional[re.Pattern[str]] = None
+        for open_re, close_re in _LEAKED_TOOL_OPEN_SPECS:
+            m = open_re.search(work)
+            if m is not None and (earliest_match is None or m.start() < earliest_match.start()):
+                earliest_match = m
+                earliest_end_re = close_re
+        if earliest_match is None or earliest_end_re is None:
+            break
+        found = True
+        close_m = earliest_end_re.search(work, earliest_match.end())
+        if close_m is not None:
+            work = work[: earliest_match.start()] + work[close_m.end() :]
+        else:
+            work = work[: earliest_match.start()]
+            break
+
+    if _STRAY_DSML_TAG_RE.search(work):
+        found = True
+        work = _STRAY_DSML_TAG_RE.sub("", work)
+
+    if found:
+        work = re.sub(r"\n{3,}", "\n\n", work).strip()
+
+    for idx, original in enumerate(saved_fences):
+        work = work.replace(f"\x00FENCE{idx}\x00", original)
+
+    return work, found
+
+
+def has_leaked_tool_markup(text: str) -> bool:
+    """判断文本中是否存在泄露到正文的 DSML / XML 伪工具调用标记。"""
+    if not text:
+        return False
+    _, found = strip_leaked_tool_markup(text)
+    return found
+
 
 def _clean_citation_title(raw: str) -> str:
     return re.sub(r"\s+", " ", raw.replace("_", " ")).strip()
@@ -100,6 +224,8 @@ def _clean_prose_text(text: str, *, at_line_start: bool = True) -> str:
         return f"\x00MDLINK{idx}\x00"
 
     out = _MD_LINK_RE.sub(_stash_link, text)
+    if _STRAY_DSML_TAG_RE.search(out):
+        out = _STRAY_DSML_TAG_RE.sub("", out)
     if at_line_start:
         out = _HR_LINE_RE.sub("", out)
         out = _MD_HEADING_PREFIX_RE.sub("", out)
@@ -149,9 +275,12 @@ class HumanStyleStreamFilter:
 
     def __init__(self) -> None:
         self._buf: str = ""
-        self._mode: str = "prose"  # prose / fence / inline_code / display_dollar / display_bracket / inline_paren / latex_env / inline_math
+        self._mode: str = "prose"  # prose / fence / inline_code / display_dollar / display_bracket / inline_paren / latex_env / inline_math / leaked_tool_markup
         self._env_end_marker: str = ""
+        self._leaked_end_re: Optional[re.Pattern[str]] = None
         self._at_line_start: bool = True
+        self.saw_leaked_tool_markup: bool = False
+        self.leaked_tool_preview: str = ""
 
     def feed(self, chunk: str) -> str:
         """喂入一段新的流式增量，立刻返回当前可安全输出的部分。"""
@@ -271,6 +400,32 @@ class HumanStyleStreamFilter:
                     self._buf = self._buf[-keep:]
                 break
 
+            if self._mode == "leaked_tool_markup":
+                end_re = self._leaked_end_re
+                close_m = end_re.search(self._buf) if end_re is not None else None
+                if close_m is not None:
+                    swallowed = self._buf[: close_m.end()]
+                    if len(self.leaked_tool_preview) < 400:
+                        self.leaked_tool_preview = (self.leaked_tool_preview + swallowed)[:400]
+                    self._buf = self._buf[close_m.end() :]
+                    self._mode = "prose"
+                    self._leaked_end_re = None
+                    continue
+                if final:
+                    if len(self.leaked_tool_preview) < 400:
+                        self.leaked_tool_preview = (self.leaked_tool_preview + self._buf)[:400]
+                    self._buf = ""
+                    self._mode = "prose"
+                    self._leaked_end_re = None
+                    break
+                # 仅保留末尾 48 字符以防闭合标签跨分块，前段直接静默丢弃
+                if len(self._buf) > 48:
+                    chunk_drop = self._buf[:-48]
+                    if len(self.leaked_tool_preview) < 400:
+                        self.leaked_tool_preview = (self.leaked_tool_preview + chunk_drop)[:400]
+                    self._buf = self._buf[-48:]
+                break
+
             if self._mode == "inline_math":
                 # 行内公式遇到闭合 $ 或换行（容错）结束
                 m = re.search(r"(?<!\\)\$|\n", self._buf)
@@ -290,11 +445,33 @@ class HumanStyleStreamFilter:
                 break
 
             # ---------- 当前处于普通正文模式 (prose) ----------
+            # 先检查是否出现泄露到正文的 DSML / XML 伪工具调用块，与普通保护区标记比较最早起点
+            leaked_open: Optional[re.Match[str]] = None
+            leaked_close_re: Optional[re.Pattern[str]] = None
+            for open_re, close_re in _LEAKED_TOOL_OPEN_SPECS:
+                lm = open_re.search(self._buf)
+                if lm is not None and (leaked_open is None or lm.start() < leaked_open.start()):
+                    leaked_open = lm
+                    leaked_close_re = close_re
+
             # 查找最早出现的保护区起始标记：``` / ` / $$ / \[ / \( / \begin{...} / $
             tok = re.search(
                 r"```|`|\\\[|\\\(|\\begin\{(equation\*?|align\*?|aligned|gather\*?|cases|bmatrix|pmatrix)\}|\$\$|(?<!\\)\$",
                 self._buf,
             )
+
+            if leaked_open is not None and (tok is None or leaked_open.start() < tok.start()):
+                if leaked_open.start() > 0:
+                    prose_before = self._buf[: leaked_open.start()]
+                    emitted.append(self._emit_prose_chunk(prose_before, final=True))
+                self.saw_leaked_tool_markup = True
+                if len(self.leaked_tool_preview) < 400:
+                    self.leaked_tool_preview = (self.leaked_tool_preview + leaked_open.group(0))[:400]
+                self._buf = self._buf[leaked_open.end() :]
+                self._mode = "leaked_tool_markup"
+                self._leaked_end_re = leaked_close_re
+                continue
+
             if tok:
                 # 若命中单字符 ` 或 $ 恰好在缓冲区末尾，且流未结束，先等下一块确认是不是 ``` 或 $$
                 if not final and tok.end() == len(self._buf) and tok.group(0) in ("`", "$"):
@@ -334,6 +511,16 @@ class HumanStyleStreamFilter:
                 emitted.append(self._emit_prose_chunk(self._buf, final=True))
                 self._buf = ""
                 break
+
+            # 若缓冲末尾出现未闭合的 DSML / XML 伪工具调用开头前缀（如 "<｜" / "< | | DSML" / "<tool_call"），先暂留等待下一分块确认
+            if not final:
+                partial_lt = _find_partial_leaked_tool_prefix(self._buf)
+                if partial_lt != -1:
+                    if partial_lt > 0:
+                        ready = self._buf[:partial_lt]
+                        self._buf = self._buf[partial_lt:]
+                        emitted.append(self._emit_prose_chunk(ready, final=False))
+                    break
 
             # 遇到换行时立刻把整行清洗并吐出，保证终端低延迟响应且不破坏行级规则（如 --- 和 ###）
             nl_idx = self._buf.rfind("\n")

@@ -565,7 +565,8 @@ def test_subagent_error_recovery_and_effort_capping_prevent_blind_retry_loops() 
 
 
 def test_default_max_turns_budget_and_orphan_stripping(monkeypatch) -> None:
-    """验证默认总步数预算（200 步）、分段检查点（40 步）、DYNOPT_MAX_TURNS 上限（500 步）及孤儿工具清理。"""
+    """验证分层默认步数预算（Plan 24/12、Standard 120/30、Goal 320/40）、环境变量上限（500 步）及孤儿工具清理。"""
+    from dynopt.budget import resolve_budget_config
     from dynopt.context_compact import validate_tool_call_pairing
     from dynopt.runner import (
         DEFAULT_MAX_TURNS,
@@ -575,14 +576,20 @@ def test_default_max_turns_budget_and_orphan_stripping(monkeypatch) -> None:
         resolve_segment_max_turns,
     )
 
-    assert DEFAULT_MAX_TURNS == 200
-    assert DEFAULT_SEGMENT_MAX_TURNS == 40
+    assert DEFAULT_MAX_TURNS == 120
+    assert DEFAULT_SEGMENT_MAX_TURNS == 30
     monkeypatch.delenv("DYNOPT_MAX_TURNS", raising=False)
     monkeypatch.delenv("DYNOPT_SEGMENT_MAX_TURNS", raising=False)
     assert resolve_default_max_turns() == DEFAULT_MAX_TURNS
     assert resolve_default_max_turns(15) == 15
     assert resolve_segment_max_turns() == DEFAULT_SEGMENT_MAX_TURNS
     assert resolve_segment_max_turns(20) == 20
+    plan_cfg = resolve_budget_config(execution_mode="plan")
+    std_cfg = resolve_budget_config(execution_mode="standard")
+    goal_cfg = resolve_budget_config(execution_mode="goal")
+    assert (plan_cfg.max_turns, plan_cfg.segment_max_turns) == (24, 12)
+    assert (std_cfg.max_turns, std_cfg.segment_max_turns) == (120, 30)
+    assert (goal_cfg.max_turns, goal_cfg.segment_max_turns) == (320, 40)
 
     monkeypatch.setenv("DYNOPT_MAX_TURNS", "64")
     assert resolve_default_max_turns() == 64
@@ -2480,4 +2487,255 @@ def test_reasoning_runaway_search_flood_and_literature_pagination(tmp_path: Path
     assert "已基于核查证据整理修改清单与第一步建议" in done_ev.content
     # 验证收尾调用已自动降档思考强度（不再是 max）
     assert fake_model.seen_efforts[-1] == "low"
+
+
+def test_leaked_dsml_tool_markup_suppression_auto_recovery_and_wrapup_flattening() -> None:
+    """回归验证 DeepSeek DSML / XML 伪工具调用泄露根治：
+    1. HumanStyleStreamFilter 在逐字/3 字符碎片流式输入下，实时吞掉全角/半角 DSML 与 XML 工具标签，绝不泄露给前端，
+       同时不误伤正常小于号（x < 5）与围栏代码块；
+    2. 正常执行中模型把工具调用写成纯文本 <｜｜DSML｜｜ calls> 时，stream_agent_turn 自动拦截、剥离脏历史并续跑恢复，
+       不中途静默/吐标签结束；
+    3. 触及步数上限进入无工具收尾（synth_agent）时，历史中的 function_call/function_call_output 必须已展平为纯文本对话、
+       且末尾必带 user 总结指令；即便收尾模型仍顽固只吐 DSML，也绝不透出标签并自动落入清晰中文进度汇总。
+    """
+    from openai.types.responses import (
+        Response,
+        ResponseCompletedEvent,
+        ResponseFunctionToolCall,
+        ResponseOutputItemAddedEvent,
+        ResponseOutputItemDoneEvent,
+        ResponseOutputMessage,
+        ResponseOutputText,
+        ResponseTextDeltaEvent,
+    )
+    import json
+
+    from agents import Agent, Model, function_tool
+    from dynopt.context import RunState
+    from dynopt.hitl import HitlPolicy
+    from dynopt.runner import _flatten_history_for_no_tool_summary, stream_agent_turn
+    from dynopt.streaming import HumanStyleStreamFilter, strip_leaked_tool_markup
+
+    # 1. 流式与全量 DSML/XML 剥离（复现真实线上全角 U+FF5C 与半角带空格变体）
+    exact_dsml = (
+        '<｜｜DSML｜｜ calls>\n'
+        '<｜｜DSML｜｜ invoke name="edit_workspace_file">\n'
+        '<｜｜DSML｜｜ parameter name="rel_path" string="true">results/jgamma.log</｜｜DSML｜｜ parameter>\n'
+        '<｜｜DSML｜｜ parameter name="mode" string="true">delete</｜｜DSML｜｜ parameter>\n'
+        '</｜｜DSML｜｜ invoke>\n'
+        '</｜｜DSML｜｜ calls>'
+    )
+    spaced_dsml = '< | | DSML | | calls>< | | DSML | | invoke name="foo"></ | | DSML | | invoke></ | | DSML | | calls>'
+    mixed = f"当 x < 5 时继续清理。\n{exact_dsml}\n```xml\n<tool_call>doc_example</tool_call>\n```\n<minimax:tool_call>bad</minimax:tool_call>完成。"
+
+    flt = HumanStyleStreamFilter()
+    streamed_out = "".join(flt.feed(mixed[i : i + 3]) for i in range(0, len(mixed), 3)) + flt.flush()
+    assert flt.saw_leaked_tool_markup is True
+    assert "DSML" not in streamed_out
+    assert "minimax:tool_call" not in streamed_out
+    assert "x < 5" in streamed_out
+    assert "<tool_call>doc_example</tool_call>" in streamed_out
+    assert "完成。" in streamed_out
+
+    cleaned_spaced, had_spaced = strip_leaked_tool_markup(spaced_dsml)
+    assert had_spaced is True and cleaned_spaced == ""
+
+    def _resp(rid: str, output: list[Any]) -> Response:
+        return Response(
+            id=rid,
+            created_at=0,
+            error=None,
+            incomplete_details=None,
+            instructions=None,
+            metadata={},
+            model="deepseek-flash",
+            object="response",
+            output=output,
+            parallel_tool_calls=True,
+            temperature=0.0,
+            tool_choice="auto",
+            tools=[],
+            top_p=1.0,
+            status="completed",
+        )
+
+    @function_tool(strict_mode=False)
+    def delete_b1_file(path: str) -> str:
+        """Delete a file."""
+        return json.dumps({"status": "ok", "deleted": path}, ensure_ascii=False)
+
+    # 2. 正常执行中模型第 1 轮泄露纯文本 DSML -> 自动拦截并纠偏，第 2 轮走标准工具调用，第 3 轮输出清晰中文
+    class _DsmlRecoveryModel(Model):
+        def __init__(self) -> None:
+            self.calls = 0
+            self.seen_inputs: list[Any] = []
+
+        async def get_response(self, *args: Any, **kwargs: Any) -> Any:  # pragma: no cover
+            raise NotImplementedError
+
+        async def stream_response(self, *args: Any, **kwargs: Any):
+            input = kwargs.get("input") if "input" in kwargs else (args[1] if len(args) > 1 else [])
+            self.calls += 1
+            self.seen_inputs.append(input)
+
+            if self.calls == 1:
+                msg = ResponseOutputMessage(
+                    id="m_dsml",
+                    role="assistant",
+                    status="completed",
+                    type="message",
+                    content=[ResponseOutputText(annotations=[], text=exact_dsml, type="output_text")],
+                )
+                for idx in range(0, len(exact_dsml), 11):
+                    yield ResponseTextDeltaEvent(
+                        content_index=0,
+                        delta=exact_dsml[idx : idx + 11],
+                        item_id="m_dsml",
+                        logprobs=[],
+                        output_index=0,
+                        sequence_number=idx + 1,
+                        type="response.output_text.delta",
+                    )
+                yield ResponseCompletedEvent(response=_resp("r1", [msg]), sequence_number=99, type="response.completed")
+                return
+
+            if self.calls == 2:
+                # 校验第 2 次重试历史中不含污染的 DSML assistant 消息，且包含纠偏提示
+                serialized = json.dumps(input, ensure_ascii=False, default=str)
+                assert "results/jgamma.log" not in serialized
+                assert "系统工具调用格式纠偏" in serialized
+                tc = ResponseFunctionToolCall(
+                    id="fc_1",
+                    call_id="call_del_1",
+                    name="delete_b1_file",
+                    arguments='{"path":"results/jgamma.log"}',
+                    type="function_call",
+                )
+                yield ResponseOutputItemAddedEvent(item=tc, output_index=0, sequence_number=1, type="response.output_item.added")
+                yield ResponseOutputItemDoneEvent(item=tc, output_index=0, sequence_number=2, type="response.output_item.done")
+                yield ResponseCompletedEvent(response=_resp("r2", [tc]), sequence_number=3, type="response.completed")
+                return
+
+            final_txt = "已删除 results/jgamma.log，B1 产物清理完成，下一步开始 B2。"
+            msg = ResponseOutputMessage(
+                id="m_ok",
+                role="assistant",
+                status="completed",
+                type="message",
+                content=[ResponseOutputText(annotations=[], text=final_txt, type="output_text")],
+            )
+            yield ResponseTextDeltaEvent(
+                content_index=0, delta=final_txt, item_id="m_ok", logprobs=[], output_index=0, sequence_number=1, type="response.output_text.delta"
+            )
+            yield ResponseCompletedEvent(response=_resp("r3", [msg]), sequence_number=2, type="response.completed")
+
+    rec_model = _DsmlRecoveryModel()
+    ag_rec = Agent[RunState](name="Coordinator", instructions="test", model=rec_model, tools=[delete_b1_file])
+
+    async def _run_rec():
+        return [
+            ev
+            async for ev in stream_agent_turn(
+                ag_rec,
+                "删除 B1 全部产物，接下来做 B2",
+                run_state=RunState(),
+                hitl_policy=HitlPolicy(permission_mode="turbo"),
+                max_turns=10,
+            )
+        ]
+
+    rec_events = asyncio.run(_run_rec())
+    err_evs = [ev.content for ev in rec_events if ev.event_type == "error"]
+    assert not err_evs, f"Unexpected errors: {err_evs}"
+    rec_deltas = "".join(ev.content for ev in rec_events if ev.event_type == "text_delta")
+    assert "DSML" not in rec_deltas
+    assert "results/jgamma.log" in rec_deltas
+    assert any(ev.event_type == "tool_call" and ev.content == "delete_b1_file" for ev in rec_events)
+    assert any(ev.event_type == "stage_change" and ev.stage == "工具调用格式自动恢复" for ev in rec_events)
+    assert rec_events[-1].event_type == "done"
+    assert rec_events[-1].metadata.get("dsml_recovery_attempts") == 1
+
+    # 3. 步数上限进入 synth_agent 无工具收尾：展平纯文本历史 + 即使模型顽固仍吐纯 DSML 也零泄露并输出中文兜底汇报
+    class _MaxTurnsStubbornDsmlModel(Model):
+        def __init__(self) -> None:
+            self.calls = 0
+            self.synth_input_seen: Any = None
+
+        async def get_response(self, *args: Any, **kwargs: Any) -> Any:  # pragma: no cover
+            raise NotImplementedError
+
+        async def stream_response(self, *args: Any, **kwargs: Any):
+            input = kwargs.get("input") if "input" in kwargs else (args[1] if len(args) > 1 else [])
+            tools = kwargs.get("tools") if "tools" in kwargs else (args[3] if len(args) > 3 else [])
+            self.calls += 1
+            if tools:
+                tc = ResponseFunctionToolCall(
+                    id=f"fc_{self.calls}",
+                    call_id=f"call_{self.calls}",
+                    name="delete_b1_file",
+                    arguments=json.dumps({"path": f"results/b1_{self.calls}.log"}),
+                    type="function_call",
+                )
+                yield ResponseOutputItemAddedEvent(item=tc, output_index=0, sequence_number=1, type="response.output_item.added")
+                yield ResponseOutputItemDoneEvent(item=tc, output_index=0, sequence_number=2, type="response.output_item.done")
+                yield ResponseCompletedEvent(response=_resp(f"r{self.calls}", [tc]), sequence_number=3, type="response.completed")
+                return
+
+            # 进入无工具收尾 synth_agent：记录收到的输入并故意仍只吐纯 DSML 检验双保险
+            self.synth_input_seen = list(input) if isinstance(input, list) else input
+            msg = ResponseOutputMessage(
+                id="m_stubborn",
+                role="assistant",
+                status="completed",
+                type="message",
+                content=[ResponseOutputText(annotations=[], text=exact_dsml, type="output_text")],
+            )
+            yield ResponseTextDeltaEvent(
+                content_index=0, delta=exact_dsml, item_id="m_stubborn", logprobs=[], output_index=0, sequence_number=1, type="response.output_text.delta"
+            )
+            yield ResponseCompletedEvent(response=_resp("rsynth", [msg]), sequence_number=2, type="response.completed")
+
+    stubborn_model = _MaxTurnsStubbornDsmlModel()
+    ag_stubborn = Agent[RunState](name="Coordinator", instructions="test", model=stubborn_model, tools=[delete_b1_file])
+
+    async def _run_wrap():
+        return [
+            ev
+            async for ev in stream_agent_turn(
+                ag_stubborn,
+                "逐个清理 B1 产物",
+                run_state=RunState(),
+                hitl_policy=HitlPolicy(permission_mode="turbo"),
+                max_turns=2,
+                segment_max_turns=2,
+            )
+        ]
+
+    wrap_events = asyncio.run(_run_wrap())
+    assert stubborn_model.synth_input_seen is not None
+    # 验证展平后不含任何 function_call / function_call_output，且最后一条必为显式 user 总结指令
+    assert all(
+        (isinstance(item, dict) and item.get("type") not in ("function_call", "function_call_output"))
+        for item in stubborn_model.synth_input_seen
+    )
+    assert stubborn_model.synth_input_seen[-1]["role"] == "user"
+    assert "严禁输出任何工具调用" in stubborn_model.synth_input_seen[-1]["content"]
+
+    wrap_deltas = "".join(ev.content for ev in wrap_events if ev.event_type == "text_delta")
+    assert "DSML" not in wrap_deltas
+    assert "已执行满单轮最大步数上限" in wrap_deltas
+    assert "delete_b1_file" in wrap_deltas
+    assert wrap_events[-1].event_type == "done"
+    assert "DSML" not in wrap_events[-1].content
+
+    # 验证展平辅助直接保留用户目标与工具摘要
+    flat = _flatten_history_for_no_tool_summary(
+        [
+            {"role": "user", "content": "清理 B1"},
+            {"type": "function_call", "call_id": "c1", "name": "edit_workspace_file", "arguments": '{"rel_path":"a.log"}'},
+            {"type": "function_call_output", "call_id": "c1", "output": '{"status":"ok"}'},
+        ]
+    )
+    assert len(flat) == 2 and flat[0]["role"] == "user" and "edit_workspace_file" in flat[1]["content"]
+
 

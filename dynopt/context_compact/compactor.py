@@ -25,6 +25,41 @@ from dynopt.llm import build_openai_client
 from dynopt.streaming import clean_human_style_text
 
 COMPACTION_HEADER = "[历史科研对话安全压缩摘要]"
+PRUNED_TOOL_OUTPUT_MARKER = "[旧工具输出已前置剪枝省 Token]"
+
+# 剪枝时优先提取的 JSON 状态摘要键（保留核心状态与路径指针，裁掉冗长正文）
+_PRUNE_KEEP_JSON_KEYS: tuple[str, ...] = (
+    "status",
+    "ok",
+    "success",
+    "returncode",
+    "exit_code",
+    "compiled",
+    "passed",
+    "job_id",
+    "run_id",
+    "path",
+    "rel_path",
+    "file_path",
+    "log_path",
+    "artifacts_dir",
+    "total",
+    "count",
+    "error",
+)
+
+# 剪枝时从匹配 function_call 参数中提取的目标提示键
+_PRUNE_ARG_HINT_KEYS: tuple[str, ...] = (
+    "rel_path",
+    "file_path",
+    "path",
+    "query",
+    "command",
+    "job_id",
+    "cite_key",
+    "section",
+    "template_id",
+)
 
 # 确定性规则压缩时优先抢救的科研关键事实模式（run_id、核心指标、产物路径、引用）
 _KEY_FACT_PATTERNS: list[re.Pattern[str]] = [
@@ -64,6 +99,40 @@ class CompactionConfig(BaseModel):
         ge=300,
         description="压缩后摘要正文最大字符预算",
     )
+    enable_tool_result_pruner: bool = Field(
+        default=True,
+        description="是否在整段摘要前先启用零 Token 旧工具输出剪枝（借鉴 DeepSeek Harness compaction-tool-result-pruner）",
+    )
+    prune_trigger_ratio: float = Field(
+        default=0.65,
+        ge=0.2,
+        le=1.0,
+        description="历史字符数达到 max_chars 的该比例时先触发第一级工具输出剪枝",
+    )
+    prune_keep_recent_outputs: int = Field(
+        default=3,
+        ge=1,
+        description="工具输出剪枝时原样保留的最近完整工具返回条数",
+    )
+    prune_tool_output_max_chars: int = Field(
+        default=2400,
+        ge=400,
+        description="早于保留窗口且单条超过该字符数的旧工具返回将被折叠为元数据占位",
+    )
+
+
+class ToolPruneReport(BaseModel):
+    """第一级零 Token 工具输出前置剪枝回执（不丢 call_id、不调 LLM）。"""
+
+    pruned: bool = False
+    pruned_outputs: int = 0
+    total_tool_outputs: int = 0
+    kept_recent_outputs: int = 0
+    original_chars: int = 0
+    pruned_chars: int = 0
+    chars_saved: int = 0
+    pairing_valid: bool = True
+    pruned_tools: list[str] = Field(default_factory=list)
 
 
 class CompactionReport(BaseModel):
@@ -93,6 +162,204 @@ def _is_function_call(item: Any) -> bool:
 
 def _is_function_call_output(item: Any) -> bool:
     return _get_item_field(item, "type") in ("function_call_output", "tool_call_output")
+
+
+def _is_prunable_tool_output(item: Any) -> bool:
+    return _is_function_call_output(item) or _get_item_field(item, "role") == "tool"
+
+
+def _extract_tool_output_text(item: Any) -> tuple[str, str]:
+    """提取工具输出文本及对应字段名（兼容 Responses function_call_output 与 Chat role=tool）。"""
+    if isinstance(item, dict):
+        if "output" in item:
+            val = item.get("output")
+            return (val if isinstance(val, str) else json.dumps(val, ensure_ascii=False, default=str)), "output"
+        if "content" in item:
+            val = item.get("content")
+            return (val if isinstance(val, str) else json.dumps(val, ensure_ascii=False, default=str)), "content"
+    raw = _get_item_field(item, "output", None)
+    if raw is not None:
+        return (raw if isinstance(raw, str) else str(raw)), "output"
+    raw_c = _get_item_field(item, "content", "")
+    return (raw_c if isinstance(raw_c, str) else str(raw_c)), "content"
+
+
+def _summarize_single_tool_output(
+    raw_text: str,
+    *,
+    tool_name: str = "",
+    arg_hint: str = "",
+    head_chars: int = 550,
+    tail_chars: int = 350,
+) -> str:
+    """将单条冗长的历史工具输出折叠为保真元数据占位（保留状态键、科研关键数值与首尾关键行）。"""
+    cleaned = raw_text.strip()
+    orig_len = len(raw_text)
+    line_count = raw_text.count("\n") + 1
+    header_parts = [PRUNED_TOOL_OUTPUT_MARKER]
+    if tool_name:
+        header_parts.append(f"tool={tool_name}")
+    if arg_hint:
+        header_parts.append(f"target={arg_hint}")
+    header_parts.append(f"原始长度={orig_len}字符/{line_count}行")
+
+    meta_bits: list[str] = []
+    if cleaned.startswith("{") and cleaned.endswith("}"):
+        try:
+            parsed = json.loads(cleaned)
+            if isinstance(parsed, dict):
+                for key in _PRUNE_KEEP_JSON_KEYS:
+                    if key in parsed and parsed[key] not in (None, "", [], {}):
+                        val_s = str(parsed[key])
+                        if len(val_s) > 120:
+                            val_s = val_s[:117] + "..."
+                        meta_bits.append(f"{key}={val_s}")
+        except Exception:
+            pass
+
+    facts: list[str] = []
+    for pat in _KEY_FACT_PATTERNS:
+        for m in pat.finditer(raw_text):
+            val = m.group(0).strip()
+            if val not in facts:
+                facts.append(val)
+            if len(facts) >= 8:
+                break
+        if len(facts) >= 8:
+            break
+
+    lines = [" | ".join(header_parts)]
+    if meta_bits:
+        lines.append("核心状态: " + "; ".join(meta_bits[:8]))
+    if facts:
+        lines.append("关键指标/路径线索: " + "; ".join(facts[:8]))
+
+    head_seg = cleaned[:head_chars].rstrip()
+    tail_seg = cleaned[-tail_chars:].lstrip() if len(cleaned) > head_chars + tail_chars + 40 else ""
+    lines.append("首部摘录:\n" + head_seg)
+    if tail_seg:
+        lines.append("末尾摘录:\n" + tail_seg)
+    lines.append("(完整原文已从旧上下文折叠；如需核对细节可重新读取对应文件或日志)")
+    return "\n".join(lines)
+
+
+def prune_oversized_tool_results(
+    items: list[Any],
+    *,
+    keep_recent_tool_outputs: int = 3,
+    max_tool_output_chars: int = 2400,
+    head_chars: int = 550,
+    tail_chars: int = 350,
+) -> tuple[list[Any], ToolPruneReport]:
+    """第一级零 Token 工具输出前置剪枝（借鉴 DeepSeek Harness compaction-tool-result-pruner）。
+
+    规则：
+        1. 始终原样保留最近 `keep_recent_tool_outputs` 条工具输出，保证当前推理步骤零信息损失；
+        2. 对更早且超过 `max_tool_output_chars` 的大体积工具输出，原地替换为带工具名、目标参数、
+           核心 JSON 状态、关键数值与首尾摘录的精简占位，严格保持 call_id 成对完整；
+        3. 绝不修改调用方原列表对象，重复调用具备幂等性。
+    """
+    orig_chars = estimate_history_chars(items)
+    if not items:
+        return [], ToolPruneReport(original_chars=0, pruned_chars=0, pairing_valid=True)
+
+    # 先建立 call_id -> (tool_name, target_hint) 索引，帮助剪枝占位保留来源线索
+    call_meta: dict[str, tuple[str, str]] = {}
+    tool_out_indices: list[int] = []
+    for idx, item in enumerate(items):
+        if _is_function_call(item):
+            cid = str(_get_item_field(item, "call_id", "") or "")
+            t_name = str(_get_item_field(item, "name", "") or "")
+            raw_args = _get_item_field(item, "arguments", "")
+            hint = ""
+            if isinstance(raw_args, str) and raw_args.strip().startswith("{"):
+                try:
+                    ad = json.loads(raw_args)
+                    if isinstance(ad, dict):
+                        for k in _PRUNE_ARG_HINT_KEYS:
+                            if ad.get(k):
+                                hint = f"{k}={str(ad[k])[:80]}"
+                                break
+                except Exception:
+                    pass
+            if cid:
+                call_meta[cid] = (t_name, hint)
+        elif _is_prunable_tool_output(item):
+            tool_out_indices.append(idx)
+
+    total_outputs = len(tool_out_indices)
+    keep_n = max(1, int(keep_recent_tool_outputs))
+    if total_outputs <= keep_n:
+        valid, _ = validate_tool_call_pairing(items)
+        return list(items), ToolPruneReport(
+            pruned=False,
+            pruned_outputs=0,
+            total_tool_outputs=total_outputs,
+            kept_recent_outputs=total_outputs,
+            original_chars=orig_chars,
+            pruned_chars=orig_chars,
+            chars_saved=0,
+            pairing_valid=valid,
+        )
+
+    prune_candidates = set(tool_out_indices[:-keep_n])
+    result_items = list(items)
+    pruned_count = 0
+    pruned_tools: list[str] = []
+
+    for idx in sorted(prune_candidates):
+        item = result_items[idx]
+        if not isinstance(item, dict):
+            continue
+        raw_text, field_key = _extract_tool_output_text(item)
+        if len(raw_text) <= max_tool_output_chars or PRUNED_TOOL_OUTPUT_MARKER in raw_text:
+            continue
+        cid = str(item.get("call_id") or item.get("tool_call_id") or "")
+        t_name, arg_hint = call_meta.get(cid, ("", ""))
+        compact_text = _summarize_single_tool_output(
+            raw_text,
+            tool_name=t_name,
+            arg_hint=arg_hint,
+            head_chars=head_chars,
+            tail_chars=tail_chars,
+        )
+        # 仅当剪枝确实显著缩减体积时才替换
+        if len(compact_text) + 120 < len(raw_text):
+            cloned = dict(item)
+            cloned[field_key] = compact_text
+            result_items[idx] = cloned
+            pruned_count += 1
+            if t_name and t_name not in pruned_tools:
+                pruned_tools.append(t_name)
+
+    if pruned_count == 0:
+        valid, _ = validate_tool_call_pairing(items)
+        return list(items), ToolPruneReport(
+            pruned=False,
+            pruned_outputs=0,
+            total_tool_outputs=total_outputs,
+            kept_recent_outputs=keep_n,
+            original_chars=orig_chars,
+            pruned_chars=orig_chars,
+            chars_saved=0,
+            pairing_valid=valid,
+        )
+
+    valid, issues = validate_tool_call_pairing(result_items)
+    if not valid:
+        raise RuntimeError(f"工具输出前置剪枝后检测到调用配对异常（已中止替换）: {issues}")
+    new_chars = estimate_history_chars(result_items)
+    return result_items, ToolPruneReport(
+        pruned=True,
+        pruned_outputs=pruned_count,
+        total_tool_outputs=total_outputs,
+        kept_recent_outputs=keep_n,
+        original_chars=orig_chars,
+        pruned_chars=new_chars,
+        chars_saved=max(0, orig_chars - new_chars),
+        pairing_valid=True,
+        pruned_tools=pruned_tools,
+    )
 
 
 def _is_user_message(item: Any) -> bool:

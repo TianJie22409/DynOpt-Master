@@ -152,13 +152,13 @@ def _open_native_folder_dialog(initial_dir: str, title: str) -> tuple[bool, str,
         return False, "", f"系统弹窗未能打开：{exc}"
 
 
-def ensure_active_workspace(request: Request, user_id: str) -> dict[str, Any]:
-    """确保当前用户至少有一个生效的项目目录；首次进入自动绑定默认工程目录。"""
-    db = request.app.state.db
+def ensure_active_workspace_for_app(app: Any, user_id: str) -> dict[str, Any]:
+    """无需 HTTP Request 对象，直接基于 FastAPI app.state 确保当前用户有生效项目目录（供后台自动唤醒续跑复用）。"""
+    db = app.state.db
     active = db.get_active_workspace(user_id)
     if active is not None and Path(active["root_path"]).is_dir():
         return active
-    default_root = request.app.state.web_settings.resolved_default_workspace
+    default_root = app.state.web_settings.resolved_default_workspace
     default_root.mkdir(parents=True, exist_ok=True)
     return db.register_workspace(
         user_id,
@@ -166,6 +166,11 @@ def ensure_active_workspace(request: Request, user_id: str) -> dict[str, Any]:
         root_path=str(default_root),
         activate=True,
     )
+
+
+def ensure_active_workspace(request: Request, user_id: str) -> dict[str, Any]:
+    """确保当前用户至少有一个生效的项目目录；首次进入自动绑定默认工程目录。"""
+    return ensure_active_workspace_for_app(request.app, user_id)
 
 
 def _resolve_in_workspace(root: Path, rel_path: str) -> Path:

@@ -38,6 +38,7 @@ import { RightWorkspaceRail } from "@/components/RightWorkspaceRail";
 import { TextContextMenu } from "@/components/TextContextMenu";
 import type {
   ApprovalEventData,
+  BackgroundJobItem,
   ChatSummary,
   ExecutionMode,
   ExternalPluginItem,
@@ -173,6 +174,7 @@ interface ChatRuntimeState {
   taskSteps: TaskStepItem[];
   queuedMessages: QueuedMessageItem[];
   pendingApproval: ApprovalEventData | null;
+  backgroundJobs: BackgroundJobItem[];
 }
 
 interface ChatControlState {
@@ -187,6 +189,7 @@ const EMPTY_CHAT_RUNTIME: ChatRuntimeState = {
   taskSteps: [],
   queuedMessages: [],
   pendingApproval: null,
+  backgroundJobs: [],
 };
 
 export default function App() {
@@ -261,6 +264,8 @@ export default function App() {
   const taskSteps = activeRuntime.taskSteps;
   const queuedMessages = activeRuntime.queuedMessages;
   const pendingApproval = activeRuntime.pendingApproval;
+  const backgroundJobs = activeRuntime.backgroundJobs;
+  const dismissedJobsRef = useRef<Set<string>>(new Set());
 
   // Models & Picker
   const [models, setModels] = useState<ModelConfigVO[]>([]);
@@ -288,6 +293,8 @@ export default function App() {
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceRecord | null>(null);
   const [defaultPermissionMode, setDefaultPermissionMode] = useState<PermissionMode>("default");
   const [treeRelPath, setTreeRelPath] = useState("");
+  const treeRelPathRef = useRef("");
+  treeRelPathRef.current = treeRelPath;
   const [treeAbsPath, setTreeAbsPath] = useState("");
   const [treeEntries, setTreeEntries] = useState<TreeEntry[]>([]);
   const [wsModal, setWsModal] = useState<{ open: boolean; mode: "attach" | "create" }>({
@@ -613,6 +620,288 @@ export default function App() {
     setChats(list);
     return list;
   }, []);
+
+  const handleCancelBackgroundJob = useCallback(
+    async (jobId: string) => {
+      try {
+        const res = await api<{ job: BackgroundJobItem }>(
+          `/api/jobs/${encodeURIComponent(jobId)}/cancel`,
+          { method: "POST" }
+        );
+        const targetChatId = res.job?.chat_id || activeChatIdRef.current;
+        if (targetChatId && res.job) {
+          updateChatRuntime(targetChatId, (prev) => ({
+            ...prev,
+            backgroundJobs: prev.backgroundJobs.map((j) => (j.job_id === jobId ? res.job : j)),
+          }));
+        }
+        showToast("已终止后台任务并释放进程树资源");
+      } catch (err: any) {
+        showToast(err?.message || "终止后台任务失败");
+      }
+    },
+    [showToast, updateChatRuntime]
+  );
+
+  const handleDismissBackgroundJob = useCallback(
+    (jobId: string) => {
+      dismissedJobsRef.current.add(jobId);
+      const cid = activeChatIdRef.current;
+      if (!cid) return;
+      updateChatRuntime(cid, (prev) => ({
+        ...prev,
+        backgroundJobs: prev.backgroundJobs.filter((j) => j.job_id !== jobId),
+      }));
+    },
+    [updateChatRuntime]
+  );
+
+  // 会话级常驻 SSE 通道：实时接收后台训练状态更新与任务完成后自动唤醒的 Agent 续写回复
+  useEffect(() => {
+    if (!user || !activeChatId) return;
+    const targetChatId = activeChatId;
+    let es: EventSource | null = null;
+    let liveAutoAssistantId: string | null = null;
+    let liveAutoText = "";
+    let closed = false;
+
+    const upsertJob = (job: BackgroundJobItem) => {
+      if (job.status === "running") {
+        dismissedJobsRef.current.delete(job.job_id);
+      }
+      updateChatRuntime(targetChatId, (prev) => {
+        const filtered = prev.backgroundJobs.filter((j) => j.job_id !== job.job_id);
+        const nextList = [job, ...filtered].filter(
+          (j) => j.status === "running" || !dismissedJobsRef.current.has(j.job_id)
+        );
+        return { ...prev, backgroundJobs: nextList.slice(0, 8) };
+      });
+    };
+
+    try {
+      es = new EventSource(`/api/chats/${encodeURIComponent(targetChatId)}/events`, {
+        withCredentials: true,
+      });
+      es.onmessage = (msgEv) => {
+        if (closed || !msgEv.data) return;
+        let ev: any = null;
+        try {
+          ev = JSON.parse(msgEv.data);
+        } catch {
+          return;
+        }
+        if (!ev || typeof ev !== "object") return;
+        const evType = String(ev.event_type || "");
+
+        if (evType === "jobs_snapshot") {
+          const list: BackgroundJobItem[] = Array.isArray(ev.metadata?.jobs) ? ev.metadata.jobs : [];
+          updateChatRuntime(targetChatId, (prev) => ({
+            ...prev,
+            backgroundJobs: list.filter(
+              (j) => j.status === "running" || !dismissedJobsRef.current.has(j.job_id)
+            ),
+          }));
+          return;
+        }
+
+        if (evType === "background_job_update") {
+          const job: BackgroundJobItem | undefined = ev.metadata?.job;
+          if (job && job.job_id) {
+            upsertJob(job);
+            if (ev.metadata?.event === "job_finished") {
+              if (job.status === "completed") {
+                showToast(
+                  job.auto_resume
+                    ? `后台任务「${job.label}」已完成，正在自动读取结果继续回答`
+                    : `后台任务「${job.label}」已完成`
+                );
+              } else if (job.status === "failed" || job.status === "timed_out") {
+                showToast(`后台任务「${job.label}」异常结束，正在分析日志`);
+              }
+              void loadTree(treeRelPathRef.current);
+              void loadDashboard();
+            }
+          }
+          return;
+        }
+
+        if (evType === "background_job_notice") {
+          updateChatRuntime(targetChatId, (prev) => ({
+            ...prev,
+            entries: [
+              ...prev.entries,
+              {
+                id: `bg_notice_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                kind: "process",
+                eventType: evType,
+                agentName: ev.agent_name || "JobScheduler",
+                stage: ev.stage || "后台任务通知",
+                content: ev.content || "",
+                meta: ev.metadata || {},
+              },
+            ],
+          }));
+          return;
+        }
+
+        if (evType === "auto_resume_started") {
+          liveAutoText = "";
+          liveAutoAssistantId = `auto_asst_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          const wakeEntryId = `auto_wake_${Date.now()}`;
+          const curAsstId = liveAutoAssistantId;
+          updateChatRuntime(targetChatId, (prev) => ({
+            ...prev,
+            streaming: true,
+            entries: [
+              ...prev.entries,
+              {
+                id: wakeEntryId,
+                kind: "process",
+                eventType: "background_job_wakeup",
+                agentName: ev.agent_name || "JobScheduler",
+                stage: ev.stage || "后台任务完成 · 自动续跑",
+                content: ev.content || "",
+                meta: ev.metadata || {},
+              },
+              {
+                id: curAsstId,
+                kind: "assistant",
+                roleLabel: "Coordinator",
+                content: "",
+                streaming: true,
+              },
+            ],
+          }));
+          return;
+        }
+
+        // 仅在处于后台自动唤醒流时消费实时推送的增量帧，避免干扰用户主动发送的 POST /stream 流
+        if (!liveAutoAssistantId) return;
+        const asstId = liveAutoAssistantId;
+
+        if (evType === "text_delta") {
+          liveAutoText += String(ev.content || "");
+          const snap = liveAutoText;
+          const ag = ev.agent_name || "Coordinator";
+          updateChatRuntime(targetChatId, (prev) => ({
+            ...prev,
+            entries: prev.entries.map((it) =>
+              it.id === asstId ? { ...it, roleLabel: ag, content: snap, streaming: true } : it
+            ),
+          }));
+        } else if (evType === "thinking") {
+          const delta = String(ev.content || "");
+          if (!delta) return;
+          updateChatRuntime(targetChatId, (prev) => {
+            const arr = [...prev.entries];
+            const asstIdx = arr.findIndex((x) => x.id === asstId);
+            const insertAt = asstIdx >= 0 ? asstIdx : arr.length;
+            const before = insertAt > 0 ? arr[insertAt - 1] : null;
+            if (before && before.kind === "process" && before.eventType === "thinking") {
+              arr[insertAt - 1] = { ...before, content: (before.content || "") + delta };
+            } else {
+              arr.splice(insertAt, 0, {
+                id: `auto_think_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                kind: "process",
+                eventType: "thinking",
+                agentName: ev.agent_name || "Coordinator",
+                stage: ev.stage || "思考过程",
+                content: delta,
+                meta: ev.metadata || {},
+              });
+            }
+            return { ...prev, entries: arr };
+          });
+        } else if (evType === "task_list") {
+          const steps = Array.isArray(ev.metadata?.steps) ? ev.metadata.steps : [];
+          updateChatRuntime(targetChatId, (prev) => ({ ...prev, taskSteps: steps }));
+        } else if (evType === "approval_required" && ev.metadata?.approval_id) {
+          updateChatRuntime(targetChatId, (prev) => ({
+            ...prev,
+            pendingApproval: {
+              approval_id: String(ev.metadata.approval_id),
+              tool_name: String(ev.metadata.tool_name || ""),
+              risk_level: ev.metadata.risk_level === "high" ? "high" : "medium",
+              reason: String(ev.content || ""),
+              arguments_preview: String(ev.metadata.arguments_preview || ""),
+            },
+          }));
+        } else if (evType === "user_options_required" && ev.metadata?.question_id) {
+          const meta = ev.metadata;
+          updateChatRuntime(targetChatId, (prev) => {
+            const arr = [...prev.entries];
+            const asstIdx = arr.findIndex((x) => x.id === asstId);
+            const insertAt = asstIdx >= 0 ? asstIdx : arr.length;
+            arr.splice(insertAt, 0, {
+              id: `auto_opts_${meta.question_id}`,
+              kind: "options",
+              eventType: "user_options_required",
+              optionsData: {
+                question_id: String(meta.question_id),
+                title: String(meta.title || ev.content || "请确认你的选择"),
+                questions: Array.isArray(meta.questions) ? meta.questions : [],
+                status: "pending",
+              },
+            });
+            return { ...prev, entries: arr };
+          });
+        } else if (
+          evType === "tool_call" ||
+          evType === "tool_result" ||
+          evType === "stage_change" ||
+          evType === "agent_handoff" ||
+          evType === "guardrail"
+        ) {
+          updateChatRuntime(targetChatId, (prev) => {
+            const arr = [...prev.entries];
+            const asstIdx = arr.findIndex((x) => x.id === asstId);
+            const insertAt = asstIdx >= 0 ? asstIdx : arr.length;
+            arr.splice(insertAt, 0, {
+              id: `auto_ev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              kind: PROCESS_EVENT_TYPES.has(evType) ? "process" : "critical",
+              eventType: evType,
+              agentName: ev.agent_name || "",
+              stage: ev.stage || "",
+              content: ev.content || "",
+              meta: ev.metadata || {},
+            });
+            return { ...prev, entries: arr };
+          });
+        } else if (evType === "done" || evType === "error" || evType === "cancelled") {
+          const finalText = liveAutoText || String(ev.content || "");
+          liveAutoAssistantId = null;
+          liveAutoText = "";
+          updateChatRuntime(targetChatId, (prev) => ({
+            ...prev,
+            streaming: false,
+            pendingApproval: null,
+            entries: prev.entries.map((it) =>
+              it.id === asstId
+                ? {
+                    ...it,
+                    content: finalText || it.content,
+                    streaming: false,
+                    runStateSummary: ev.metadata?.run_state_summary,
+                  }
+                : it
+            ),
+          }));
+          void loadChats();
+          void loadTree(treeRelPathRef.current);
+          void loadDashboard();
+        }
+      };
+    } catch {
+      // ignore EventSource init failure in non-browser environments
+    }
+
+    return () => {
+      closed = true;
+      if (es) {
+        es.close();
+      }
+    };
+  }, [activeChatId, loadChats, loadDashboard, loadTree, showToast, updateChatRuntime, user]);
 
   const handleSwitchWorkspace = useCallback(
     async (wsId: string) => {
@@ -1914,6 +2203,7 @@ export default function App() {
         <div className="min-h-0 flex-1 overflow-hidden">
           {activeTab === "workbench" && (
             <ChatWorkbench
+              chatId={activeChatId}
               entries={entries}
               runMode={runMode}
               streaming={streaming}
@@ -1938,6 +2228,9 @@ export default function App() {
                   updateChatRuntime(targetChatId, (prev) => ({ ...prev, taskSteps: [] }));
                 }
               }}
+              backgroundJobs={backgroundJobs}
+              onCancelBackgroundJob={handleCancelBackgroundJob}
+              onDismissBackgroundJob={handleDismissBackgroundJob}
               onQuickSlashAction={handleQuickSlashAction}
               modelEntries={modelEntries}
               activeModelKey={activeModelKey}

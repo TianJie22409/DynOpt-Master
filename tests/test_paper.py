@@ -903,3 +903,76 @@ def test_paper_writer_citation_governance_quotas_target_journal_and_tools(
     prompt = build_paper_writer_instructions()
     for phrase in ("不得少于 30 篇", "30 至 55 篇", "30 至 150 篇", "上限暂不设限", "不得少于 8 篇", "audit_citation_portfolio"):
         assert phrase in prompt, f"PaperWriter instructions missing rule: {phrase}"
+
+
+def test_launch_event_anti_defensive_writing_principle_and_audit(tmp_path: Path) -> None:
+    """回归验证「避免防御性写作·发布会原则」已写入核心 Agent 规则、按需渐进加载与 L4 静态扫描。"""
+    from dynopt.agents.analyst import ANALYST_INSTRUCTIONS
+    from dynopt.agents.coordinator import COORDINATOR_INSTRUCTIONS
+    from dynopt.agents.paper_writer import build_paper_writer_instructions
+    from dynopt.tools.paper import (
+        BUILTIN_WRITING_NORM_IDS,
+        discover_writing_norms,
+        read_writing_norm_content,
+        run_writing_norm_compliance_audit,
+    )
+
+    # 1. PaperWriter / Coordinator / Analyst 均常驻发布会原则，且不突破 L1/L2 轻量化字符预算
+    pw_l1 = build_paper_writer_instructions()
+    assert "发布会原则" in pw_l1 and "避免防御性写作" in pw_l1
+    assert len(pw_l1) < 6500
+    for nid in BUILTIN_WRITING_NORM_IDS:
+        pw_l2 = build_paper_writer_instructions(active_norm_id=nid)
+        assert len(pw_l2) < 6000, f"L2 prompt exceeded 6000 chars for {nid}: {len(pw_l2)}"
+    assert "发布会原则" in COORDINATOR_INSTRUCTIONS and "避免防御性写作" in COORDINATOR_INSTRUCTIONS
+    assert "发布会原则" in ANALYST_INSTRUCTIONS
+
+    # 2. 内置 8 大类写作规范目录计数不受 `_anti_defensive_writing.md` 干扰，且支持按需加载完整细则
+    norms = discover_writing_norms()
+    assert len(norms) == 8
+    for alias in ("launch_principle", "发布会原则", "anti_defensive"):
+        loaded = read_writing_norm_content(section=alias)
+        assert loaded["status"] == "ok"
+        assert loaded["level"] == "universal_principle"
+        assert "论文是发布会，不是工作汇报" in loaded["content"]
+        assert "打不赢的指标不设为比赛" in loaded["content"]
+
+    # 3. L4 确定性写作规范体检器精准拦截中英文防御性/自我削弱措辞，干净稿件 0 误报
+    bad_dir = tmp_path / "bad_defensive"
+    (bad_dir / "sections").mkdir(parents=True)
+    (bad_dir / "main.tex").write_text(
+        r"\documentclass{article}\begin{document}"
+        r"\begin{abstract}Unfortunately, our method has limited effectiveness and reduces error by 12.5\%.\end{abstract}"
+        r"\input{sections/04_exp}"
+        r"\end{document}",
+        encoding="utf-8",
+    )
+    (bad_dir / "sections" / "04_exp.tex").write_text(
+        r"\section{Experiments}遗憾的是，本方法在运行时间上仍明显落后于基线，效果有限。",
+        encoding="utf-8",
+    )
+    bad_rep = run_writing_norm_compliance_audit(bad_dir)
+    assert bad_rep["status"] == "ok"
+    assert len(bad_rep["defensive_writing_warnings"]) == 1
+    warn_msg = bad_rep["defensive_writing_warnings"][0]
+    for tok in ("Unfortunately", "limited effectiveness", "遗憾的是", "仍明显落后", "效果有限"):
+        assert tok in warn_msg, f"Missing detected defensive phrase {tok}: {warn_msg}"
+
+    clean_dir = tmp_path / "clean_launch"
+    (clean_dir / "sections").mkdir(parents=True)
+    (clean_dir / "main.tex").write_text(
+        r"\documentclass{article}\begin{document}"
+        r"\begin{abstract}Our constraint-consistent controller reduces fuel cost by 18.7\% with 100\% feasibility.\end{abstract}"
+        r"\input{sections/04_exp}"
+        r"\end{document}",
+        encoding="utf-8",
+    )
+    (clean_dir / "sections" / "04_exp.tex").write_text(
+        r"\section{Experiments}Table 1 confirms a 3.4x speedup while prioritizing strict physical feasibility over unconstrained runtime.",
+        encoding="utf-8",
+    )
+    clean_rep = run_writing_norm_compliance_audit(clean_dir)
+    assert clean_rep["status"] == "ok"
+    assert clean_rep["defensive_writing_warnings"] == []
+    assert any("发布会原则" in c for c in clean_rep["passed_checks"])
+

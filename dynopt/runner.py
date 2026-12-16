@@ -38,11 +38,25 @@ from openai.types.responses import ResponseTextDeltaEvent
 from openai.types.shared import Reasoning
 from pydantic import BaseModel, Field
 
+from dynopt.budget import (
+    DEFAULT_STANDARD_MAX_TURNS,
+    DEFAULT_STANDARD_SEGMENT_TURNS,
+    MAX_CONFIGURABLE_MAX_TURNS,
+    MAX_CONFIGURABLE_SEGMENT_TURNS,
+    MIN_CONFIGURABLE_MAX_TURNS,
+    MIN_CONFIGURABLE_SEGMENT_TURNS,
+    BudgetConfig,
+    BudgetLedger,
+    reset_active_budget_ledger,
+    resolve_budget_config,
+    set_active_budget_ledger,
+)
 from dynopt.context import RunState, reset_live_event_sink, set_live_event_sink
 from dynopt.context_compact import (
     CompactionConfig,
     compact_history_async,
     estimate_history_chars,
+    prune_oversized_tool_results,
 )
 from dynopt.hitl import (
     ApprovalRequest,
@@ -51,7 +65,12 @@ from dynopt.hitl import (
     reset_active_permission_mode,
     set_active_permission_mode,
 )
-from dynopt.streaming import HumanStyleStreamFilter, clean_human_style_text
+from dynopt.streaming import (
+    HumanStyleStreamFilter,
+    clean_human_style_text,
+    has_leaked_tool_markup,
+    strip_leaked_tool_markup,
+)
 from dynopt.tracing import get_active_tracing_processor
 
 StreamEventType = Literal[
@@ -97,6 +116,9 @@ _TOOL_STEP_LABELS: dict[str, str] = {
     "search_workspace_code": "检索项目工作区源码",
     "edit_workspace_file": "修改项目工作区文件",
     "run_workspace_command": "执行项目工作区终端命令",
+    "start_background_job": "启动后台训练与长耗时脚本",
+    "get_background_job_status": "查询后台任务进度与日志",
+    "cancel_background_job": "终止后台任务并释放显存",
     "verify_citation_doi": "核验学术文献 DOI 与 BibTeX",
     "search_academic_papers": "联网检索近期与目标期刊学术论文",
     "audit_citation_portfolio": "核验引文数量、BibTeX 与目标期刊配额",
@@ -164,22 +186,22 @@ def _push_auto_task_step(
         del steps[:-max_items]
 
 
-# 单轮工具调用默认总步数预算（面向整篇论文撰写、全套数值实验与长链路调研，支持分段无感续跑，可通过 DYNOPT_MAX_TURNS 覆盖）
-DEFAULT_MAX_TURNS: int = 200
-_MIN_CONFIGURABLE_MAX_TURNS: int = 10
-_MAX_CONFIGURABLE_MAX_TURNS: int = 500
+# 单轮工具调用默认总步数预算（分层保险丝：Plan 24 步 / Standard 120 步 / Goal 320 步，可通过 DYNOPT_MAX_TURNS 覆盖）
+DEFAULT_MAX_TURNS: int = DEFAULT_STANDARD_MAX_TURNS
+_MIN_CONFIGURABLE_MAX_TURNS: int = MIN_CONFIGURABLE_MAX_TURNS
+_MAX_CONFIGURABLE_MAX_TURNS: int = MAX_CONFIGURABLE_MAX_TURNS
 
-# 分段无感自动续跑检查点步长：每执行满一段自动检测上下文并按需安全压缩后无缝续跑下一段
-DEFAULT_SEGMENT_MAX_TURNS: int = 40
-_MIN_SEGMENT_MAX_TURNS: int = 5
-_MAX_SEGMENT_MAX_TURNS: int = 100
+# 分段无感自动续跑检查点步长（Plan 12 步 / Standard 30 步 / Goal 40 步）：每段执行前先剪枝旧工具输出再按需压缩
+DEFAULT_SEGMENT_MAX_TURNS: int = DEFAULT_STANDARD_SEGMENT_TURNS
+_MIN_SEGMENT_MAX_TURNS: int = MIN_CONFIGURABLE_SEGMENT_TURNS
+_MAX_SEGMENT_MAX_TURNS: int = MAX_CONFIGURABLE_SEGMENT_TURNS
 
 # 静默等待（长 TTFT 首字延迟或长耗时工具执行）期间的保活心跳推送间隔（秒）
 DEFAULT_HEARTBEAT_INTERVAL_SECONDS: float = 15.0
 
-# 单轮纯思考防失控阈值（标准/计划模式防思考独白无限拉长；目标模式放宽 2 倍；0 表示禁用）
-DEFAULT_MAX_TURN_REASONING_CHARS: int = 16_000
-DEFAULT_MAX_TURN_REASONING_SECONDS: float = 75.0
+# 单轮纯思考防失控阈值（兼容高速思考模型如 DeepSeek Flash / MiniMax M4 复杂规划，目标模式放宽 2 倍；0 表示禁用）
+DEFAULT_MAX_TURN_REASONING_CHARS: int = 48_000
+DEFAULT_MAX_TURN_REASONING_SECONDS: float = 150.0
 
 # 死循环与连续报错熔断阈值
 _MAX_IDENTICAL_TOOL_REPEATS: int = 3
@@ -478,6 +500,128 @@ def _build_wrapup_instructions(base_instructions: Any, wrapup_suffix: str) -> An
 
 _MAX_EMPTY_RESPONSE_RETRIES: int = 2
 _MAX_TRUNCATION_CONTINUATIONS: int = 2
+_MAX_DSML_RECOVERY_RETRIES: int = 2
+
+
+def _extract_item_text(item: Any) -> str:
+    content = _get_history_field(item, "content")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for part in content:
+            if isinstance(part, dict):
+                txt = part.get("text") or part.get("content") or ""
+                if txt:
+                    parts.append(str(txt))
+            elif isinstance(part, str):
+                parts.append(part)
+        return "\n".join(parts)
+    return ""
+
+
+def _strip_trailing_leaked_tool_assistant(items: list[Any]) -> list[Any]:
+    """剥离历史末尾包含泄露 DSML/XML 伪工具调用的 assistant 消息，避免模型在续跑时沿袭错误格式。"""
+    cleaned = list(items)
+    while cleaned:
+        last = cleaned[-1]
+        itype = _get_history_field(last, "type")
+        role = _get_history_field(last, "role")
+        if itype == "reasoning":
+            cleaned.pop()
+            continue
+        if role == "assistant" and itype not in ("function_call", "tool_call"):
+            raw_txt = _extract_item_text(last)
+            if has_leaked_tool_markup(raw_txt):
+                clean_txt, _ = strip_leaked_tool_markup(raw_txt)
+                cleaned.pop()
+                if clean_txt.strip():
+                    cleaned.append({"role": "assistant", "content": clean_txt.strip()})
+                continue
+        break
+    return cleaned
+
+
+def _flatten_history_for_no_tool_summary(
+    items: list[Any],
+    *,
+    max_total_chars: int = 36_000,
+) -> list[dict[str, str]]:
+    """将含原始 function_call / function_call_output 的对话历史展平为纯文本 user/assistant 对话，供无工具收尾总结专用。
+
+    根治 DeepSeek 等模型在 `tools=[]` 时因历史仍含原始 tool_calls 而关闭 DSML 解析器、
+    进而向正文泄露 `<｜｜DSML｜｜ calls>` 的核心问题。
+    """
+    call_meta: dict[str, tuple[str, str]] = {}
+    flat: list[dict[str, str]] = []
+    pending_tool_notes: list[str] = []
+
+    def _flush_tool_notes() -> None:
+        if not pending_tool_notes:
+            return
+        note_block = "【已执行的工具记录摘要】\n" + "\n".join(pending_tool_notes)
+        pending_tool_notes.clear()
+        if flat and flat[-1]["role"] == "assistant":
+            flat[-1]["content"] = (flat[-1]["content"] + "\n\n" + note_block).strip()
+        else:
+            flat.append({"role": "assistant", "content": note_block})
+
+    for item in items:
+        itype = str(_get_history_field(item, "type") or "")
+        role = str(_get_history_field(item, "role") or "")
+        if itype == "reasoning":
+            continue
+        if itype in ("function_call", "tool_call"):
+            cid = str(_get_history_field(item, "call_id", "") or "")
+            name = str(_get_history_field(item, "name", "") or "tool")
+            args = str(_get_history_field(item, "arguments", "") or "").strip()
+            args_brief = args[:180] + ("..." if len(args) > 180 else "")
+            if cid:
+                call_meta[cid] = (name, args_brief)
+            else:
+                pending_tool_notes.append(f"- 调用 {name}({args_brief})")
+            continue
+        if itype in ("function_call_output", "tool_call_output"):
+            cid = str(_get_history_field(item, "call_id", "") or "")
+            out_str = str(_get_history_field(item, "output", "") or "").strip()
+            out_brief = out_str[:320] + ("..." if len(out_str) > 320 else "")
+            name, args_brief = call_meta.get(cid, ("tool", ""))
+            pending_tool_notes.append(f"- {name}({args_brief}) => {out_brief}")
+            continue
+        if role in ("user", "assistant"):
+            _flush_tool_notes()
+            txt = _extract_item_text(item).strip()
+            if role == "assistant":
+                txt, _ = strip_leaked_tool_markup(txt)
+                txt = txt.strip()
+            if not txt:
+                continue
+            if len(txt) > 4000:
+                txt = txt[:3200] + "\n...[中间内容已省略]...\n" + txt[-600:]
+            if flat and flat[-1]["role"] == role:
+                flat[-1]["content"] = (flat[-1]["content"] + "\n\n" + txt).strip()
+            else:
+                flat.append({"role": role, "content": txt})
+
+    _flush_tool_notes()
+
+    # 若展平后的总字符数超过预算，优先保留首条用户目标与末尾最近进展
+    total_chars = sum(len(m["content"]) for m in flat)
+    if total_chars > max_total_chars and len(flat) > 4:
+        head = flat[:1]
+        tail_kept: list[dict[str, str]] = []
+        budget = max(4000, max_total_chars - len(head[0]["content"]) - 400)
+        used = 0
+        for msg in reversed(flat[1:]):
+            c = msg["content"]
+            if used + len(c) > budget and tail_kept:
+                break
+            tail_kept.append(msg)
+            used += len(c)
+        tail_kept.reverse()
+        flat = head + [{"role": "assistant", "content": "（更早期的中间执行记录已省略，下方为最新进展。）"}] + tail_kept
+
+    return flat
 
 
 def _strip_trailing_orphan_reasoning(items: list[Any]) -> list[Any]:
@@ -642,8 +786,9 @@ def _build_fallback_wrapup_text(
     run_state: RunState,
     *,
     loop_breaker_reason: Optional[str] = None,
+    executed_tools: Optional[list[str]] = None,
 ) -> str:
-    """收尾总结模型偶发不可用时的确定性兜底说明，确保用户收到清晰进度并可直接续跑。"""
+    """收尾总结模型偶发不可用或仅输出泄露标记时的确定性兜底说明，确保用户收到清晰进度并可直接续跑。"""
     opening = (
         f"本轮任务因触发死循环/连续报错熔断保护（{loop_breaker_reason}）已在此平稳暂停，避免无效空转。"
         if loop_breaker_reason
@@ -653,6 +798,10 @@ def _build_fallback_wrapup_text(
         opening,
         "前面所有工具检索结果、中间分析与会话上下文均已完整保留，未丢失任何进展。",
     ]
+    if executed_tools:
+        uniq_recent = list(dict.fromkeys(executed_tools[-12:]))
+        tool_labels = [_describe_tool_step(t) for t in uniq_recent]
+        lines.append(f"本轮累计已执行 {len(executed_tools)} 次工具操作，最近涉及：" + "、".join(tool_labels) + "。")
     summary = run_state.compact_summary()
     highlights: list[str] = []
     if summary.get("run_id"):
@@ -790,14 +939,20 @@ async def stream_agent_turn(
     heartbeat_interval_seconds: Optional[float] = None,
     max_turn_reasoning_chars: Optional[int] = None,
     max_turn_reasoning_seconds: Optional[float] = None,
+    budget_config: Optional[BudgetConfig] = None,
 ) -> AsyncIterator[StreamEvent]:
-    """流式执行一轮多智能体对话（支持运行中无损追加新问题、分段无感自动续跑、段间自动上下文压缩、死循环/单轮思考失控熔断、实时任务清单、步数上限无损收尾、协作式取消打断、handoff 切换与 HITL 审批续跑）。"""
-    resolved_max_turns = resolve_default_max_turns(max_turns)
+    """流式执行一轮多智能体对话（支持 DeepSeek Harness 分层软硬预算、工具输出前置剪枝、主控与子专家共享记账、运行中无损追加、分段无感续跑、死循环熔断与 HITL 审批续跑）。"""
     exec_mode = str(getattr(run_state, "execution_mode", "standard") or "standard").strip().lower()
-    if exec_mode == "goal" and max_turns is None:
-        resolved_max_turns = max(resolved_max_turns, 320)
+    active_budget_cfg = budget_config or resolve_budget_config(
+        execution_mode=exec_mode,
+        explicit_max_turns=max_turns,
+        explicit_segment_max_turns=segment_max_turns,
+    )
+    resolved_max_turns = active_budget_cfg.max_turns
+    if exec_mode == "goal":
         run_state.max_debug_rounds = max(int(getattr(run_state, "max_debug_rounds", 3) or 3), 5)
-    resolved_segment_turns = resolve_segment_max_turns(segment_max_turns)
+    resolved_segment_turns = active_budget_cfg.segment_max_turns
+    budget_ledger = BudgetLedger(active_budget_cfg)
     resolved_max_reasoning_chars = resolve_max_turn_reasoning_chars(
         max_turn_reasoning_chars, execution_mode=exec_mode
     )
@@ -817,6 +972,10 @@ async def stream_agent_turn(
     full_clean_parts: list[str] = []
     segment_clean_parts: list[str] = []
     max_turns_hit = False
+    budget_hard_triggered = False
+    budget_hard_dimension: Optional[str] = None
+    budget_hard_reason: Optional[str] = None
+    mid_run_prune_count = 0
     turns_used = 0
     segment_accumulated_turns = 0
     auto_continuation_segments = 0
@@ -835,6 +994,8 @@ async def stream_agent_turn(
     captured_last_agent: Agent[RunState] = starting_agent
     empty_recovery_attempts = 0
     truncation_continuations = 0
+    dsml_recovery_attempts = 0
+    executed_tool_names: list[str] = []
     pending_injections: list[dict[str, Any]] = []
     injected_messages_count = 0
     had_any_reasoning = False
@@ -884,9 +1045,56 @@ async def stream_agent_turn(
             out.append({"role": "user", "content": nudge_text})
         return out
 
-    # 厂商中立的轮次级自动安全上下文压缩（复用当前对话实际选用的模型与客户端，绝不串调 .env 默认模型）
+    def _apply_soft_budget_convergence(agent_obj: Agent[RunState]) -> Agent[RunState]:
+        """软预算收敛期自适应降低单步输出上限并温和降档思考强度，引导模型体面收尾。"""
+        _, m_name, _ = _extract_agent_model_binding(agent_obj)
+        stepped = _step_down_model_settings(
+            agent_obj.model_settings,
+            aggressive=False,
+            min_max_tokens=4096,
+            model_name=m_name,
+        )
+        cur_max = getattr(stepped, "max_tokens", None)
+        rec_max = budget_ledger.recommended_output_max_tokens(cur_max)
+        try:
+            stepped = dataclasses.replace(stepped, max_tokens=rec_max)
+        except Exception:
+            stepped = ModelSettings(
+                reasoning=getattr(stepped, "reasoning", None),
+                max_tokens=rec_max,
+                extra_body=getattr(stepped, "extra_body", None),
+            )
+        return agent_obj.clone(model_settings=stepped)
+
+    # 两级上下文瘦身（借鉴 DeepSeek Harness）：第一级零 Token 剪枝超长旧工具输出 -> 若仍超限再触发第二级轮次语义压缩
     if auto_compact and isinstance(current_input, list):
         c_cfg = compaction_config or CompactionConfig()
+        pre_chars = estimate_history_chars(current_input)
+        if c_cfg.enable_tool_result_pruner and pre_chars > int(c_cfg.max_chars * c_cfg.prune_trigger_ratio):
+            pruned_list, p_report = prune_oversized_tool_results(
+                current_input,
+                keep_recent_tool_outputs=c_cfg.prune_keep_recent_outputs,
+                max_tool_output_chars=c_cfg.prune_tool_output_max_chars,
+            )
+            if p_report.pruned:
+                current_input = pruned_list
+                last_known_history = list(pruned_list)
+                mid_run_prune_count += 1
+                budget_ledger.record_pruning(p_report.pruned_outputs, p_report.chars_saved)
+                tracer = get_active_tracing_processor()
+                if tracer is not None:
+                    tracer.log_custom_event("context_tool_results_pruned", p_report.model_dump(mode="json"))
+                yield StreamEvent(
+                    event_type="stage_change",
+                    agent_name="ContextCompactor",
+                    stage="工具输出前置剪枝",
+                    content=(
+                        f"已零成本折叠 {p_report.pruned_outputs} 条旧工具输出"
+                        f"（{p_report.original_chars} -> {p_report.pruned_chars} 字符，"
+                        f"节省 {p_report.chars_saved} 字符，完整保留最近 {p_report.kept_recent_outputs} 条原始输出）。"
+                    ),
+                    metadata=p_report.model_dump(mode="json"),
+                )
         if estimate_history_chars(current_input) > c_cfg.max_chars:
             compact_client, compact_model_name, compact_protocol = _extract_agent_model_binding(active_agent)
             compacted_list, c_report = await compact_history_async(
@@ -899,6 +1107,7 @@ async def stream_agent_turn(
             )
             if c_report.compacted:
                 current_input = compacted_list
+                last_known_history = list(compacted_list)
                 tracer = get_active_tracing_processor()
                 if tracer is not None:
                     tracer.log_custom_event("context_auto_compacted", c_report.model_dump(mode="json"))
@@ -932,6 +1141,16 @@ async def stream_agent_turn(
             )
             return
 
+        hard_pre = budget_ledger.check_hard_limit(turns_used=turns_used)
+        if hard_pre is not None:
+            if hard_pre[0] == "turns":
+                max_turns_hit = True
+            else:
+                budget_hard_triggered = True
+                budget_hard_dimension, budget_hard_reason = hard_pre
+            if not captured_history:
+                captured_history = list(last_known_history)
+            break
         remaining_turns = resolved_max_turns - turns_used
         if remaining_turns <= 0:
             max_turns_hit = True
@@ -953,6 +1172,10 @@ async def stream_agent_turn(
         segment_llm_turns = 0
         segment_loop_trip_reason: Optional[str] = None
         segment_reasoning_runaway_reason: Optional[str] = None
+        segment_budget_hard_dim: Optional[str] = None
+        segment_budget_hard_reason: Optional[str] = None
+        segment_soft_budget_dim: Optional[str] = None
+        segment_soft_budget_reason: Optional[str] = None
         turn_reasoning_chars = 0
         captured_history = []
         captured_last_agent = active_agent
@@ -962,6 +1185,7 @@ async def stream_agent_turn(
             merged_queue.put_nowait(("sub", payload))
 
         sink_token = set_live_event_sink(_sink)
+        budget_token = set_active_budget_ledger(budget_ledger)
         perm_token = (
             set_active_permission_mode(pol.permission_mode)
             if pol.permission_mode is not None
@@ -1268,12 +1492,32 @@ async def stream_agent_turn(
                         last_heartbeat_ts = wait_started_ts
                         resp_obj = getattr(event.data, "response", None)
                         if resp_obj is not None:
+                            budget_ledger.record_usage_from_response(
+                                resp_obj,
+                                is_subagent=False,
+                                agent_name=active_agent.name,
+                            )
                             resp_status = getattr(resp_obj, "status", None)
                             inc_details = getattr(resp_obj, "incomplete_details", None)
                             inc_reason = getattr(inc_details, "reason", None) if inc_details is not None else None
                             iter_truncated_by_length = bool(
                                 resp_status == "incomplete" or inc_reason == "max_output_tokens"
                             )
+                        hard_live = budget_ledger.check_hard_limit(turns_used=turns_used + segment_llm_turns)
+                        if hard_live is not None and hard_live[0] in ("tokens", "time"):
+                            segment_budget_hard_dim, segment_budget_hard_reason = hard_live
+                            try:
+                                streamed.cancel(mode="after_turn")
+                            except Exception:
+                                pass
+                        elif not segment_soft_budget_reason:
+                            soft_live = budget_ledger.check_soft_threshold(turns_used=turns_used + segment_llm_turns)
+                            if soft_live is not None and soft_live[0] in ("tokens", "time"):
+                                segment_soft_budget_dim, segment_soft_budget_reason = soft_live
+                                try:
+                                    streamed.cancel(mode="after_turn")
+                                except Exception:
+                                    pass
                     if "Reasoning" in ev_cls or "FunctionCallArgumentsDelta" in ev_cls:
                         now = time.perf_counter()
                         if "Reasoning" in ev_cls:
@@ -1356,6 +1600,8 @@ async def stream_agent_turn(
                         )
                         t_args = str(getattr(raw, "arguments", ""))
                         t_call_id = str(getattr(raw, "call_id", "") or getattr(raw, "id", "") or "")
+                        if t_name and t_name != "unknown_tool":
+                            executed_tool_names.append(t_name)
                         if t_call_id:
                             pending_tool_calls[t_call_id] = (t_name, t_args)
                         else:
@@ -1604,6 +1850,107 @@ async def stream_agent_turn(
                     )
                 break
 
+            # Token 或墙钟时长硬预算止损：若模型已在当前步输出完整最终回答则直接正常结束；否则切入无工具收尾总结
+            if segment_budget_hard_reason:
+                turns_used += max(1, segment_llm_turns)
+                segment_accumulated_turns = 0
+                raw_b_hist: list[Any] = []
+                if streamed is not None:
+                    try:
+                        raw_b_hist = list(streamed.to_input_list())
+                    except Exception:
+                        raw_b_hist = []
+                base_hist = (
+                    _strip_trailing_orphan_reasoning(_strip_orphan_tool_calls(raw_b_hist))
+                    or list(last_known_history)
+                )
+                last_known_history = list(base_hist)
+                last_b_type = _get_history_field(base_hist[-1], "type") if base_hist else None
+                already_answered = (
+                    iter_had_text_since_last_tool
+                    and not segment_max_turns_hit
+                    and last_b_type not in ("function_call_output", "tool_call_output")
+                )
+                if already_answered:
+                    final_input_list = list(base_hist)
+                    break
+                budget_hard_triggered = True
+                budget_hard_dimension = segment_budget_hard_dim
+                budget_hard_reason = segment_budget_hard_reason
+                captured_history = list(base_hist)
+                captured_last_agent = active_agent
+                tracer = get_active_tracing_processor()
+                if tracer is not None:
+                    tracer.log_custom_event(
+                        "budget_hard_stop",
+                        {
+                            "agent_name": active_agent.name,
+                            "dimension": budget_hard_dimension,
+                            "reason": budget_hard_reason,
+                            "budget": budget_ledger.snapshot(),
+                        },
+                    )
+                break
+
+            # 软预算收敛（Token / 时长在段内首次超过 80%）：仅当模型尚未完成最终作答时注入收敛提示并降档输出继续收尾
+            if segment_soft_budget_reason and not segment_max_turns_hit:
+                raw_s_hist: list[Any] = []
+                if streamed is not None:
+                    try:
+                        raw_s_hist = list(streamed.to_input_list())
+                    except Exception:
+                        raw_s_hist = []
+                base_hist = (
+                    _strip_trailing_orphan_reasoning(_strip_orphan_tool_calls(raw_s_hist))
+                    or list(last_known_history)
+                )
+                last_hist_type = _get_history_field(base_hist[-1], "type") if base_hist else None
+                still_needs_wrap = (
+                    not iter_had_text_since_last_tool
+                    or last_hist_type in ("function_call_output", "tool_call_output")
+                )
+                if still_needs_wrap:
+                    turns_used += max(1, segment_llm_turns)
+                    segment_accumulated_turns = 0
+                    last_known_history = list(base_hist)
+                    active_agent = _apply_soft_budget_convergence(active_agent)
+                    budget_ledger.set_turns_used(turns_used)
+                    tracer = get_active_tracing_processor()
+                    if tracer is not None:
+                        tracer.log_custom_event(
+                            "budget_soft_convergence_nudge",
+                            {
+                                "agent_name": active_agent.name,
+                                "dimension": segment_soft_budget_dim,
+                                "reason": segment_soft_budget_reason,
+                                "budget": budget_ledger.snapshot(),
+                            },
+                        )
+                    yield StreamEvent(
+                        event_type="stage_change",
+                        agent_name=active_agent.name,
+                        stage="软预算收敛提示",
+                        content=(
+                            f"资源预算进入软收敛区（{segment_soft_budget_reason}），"
+                            "已自动压低单步输出上限并引导智能体停止发散、优先收尾交付..."
+                        ),
+                        metadata={
+                            "soft_budget_nudge": True,
+                            "dimension": segment_soft_budget_dim,
+                            "reason": segment_soft_budget_reason,
+                            "budget_summary": budget_ledger.snapshot(),
+                        },
+                    )
+                    current_input = list(base_hist) + [
+                        {
+                            "role": "user",
+                            "content": budget_ledger.build_soft_convergence_prompt(segment_soft_budget_reason),
+                        }
+                    ]
+                    pending_tool_calls.clear()
+                    pending_tool_order.clear()
+                    continue
+
             if segment_max_turns_hit:
                 if not captured_history and streamed is not None:
                     try:
@@ -1673,11 +2020,16 @@ async def stream_agent_turn(
                 final_input_list = _strip_orphan_tool_calls(streamed.to_input_list())
                 last_known_history = list(final_input_list)
                 raw_final_out = str(getattr(streamed, "final_output", "") or "").strip()
-                if not iter_had_text_since_last_tool and raw_final_out:
+                sanitized_final_out, final_out_had_leaked = strip_leaked_tool_markup(raw_final_out)
+                iter_saw_leaked_tool = bool(
+                    (text_filter is not None and text_filter.saw_leaked_tool_markup)
+                    or final_out_had_leaked
+                )
+                if not iter_had_text_since_last_tool and sanitized_final_out:
                     fallback = (
-                        clean_human_style_text(raw_final_out)
+                        clean_human_style_text(sanitized_final_out)
                         if apply_human_style
-                        else raw_final_out
+                        else sanitized_final_out
                     )
                     if fallback:
                         if segment_clean_parts and not segment_clean_parts[-1].endswith("\n"):
@@ -1789,8 +2141,69 @@ async def stream_agent_turn(
                     pending_tool_order.clear()
                     continue
 
-                # 自愈路径 1：模型仅输出内部思考（reasoning-only）或工具/交接后静默返回空正文 -> 自动降档思考强度无损续跑
-                if not iter_had_text_since_last_tool and not raw_final_out:
+                # 自愈路径 1：模型将工具调用以 DSML / XML 纯文本形式泄露到正文（导致未真正触发工具、任务半路结束）-> 清理泄露标记并自动纠偏续跑
+                if (
+                    iter_saw_leaked_tool
+                    and dsml_recovery_attempts < _MAX_DSML_RECOVERY_RETRIES
+                    and turns_used < resolved_max_turns
+                ):
+                    dsml_recovery_attempts += 1
+                    base_hist = (
+                        _strip_trailing_leaked_tool_assistant(
+                            _strip_trailing_orphan_reasoning(final_input_list)
+                        )
+                        or list(last_known_history)
+                    )
+                    last_known_history = list(base_hist)
+                    tracer = get_active_tracing_processor()
+                    if tracer is not None:
+                        tracer.log_custom_event(
+                            "leaked_tool_markup_auto_recovery",
+                            {
+                                "agent_name": active_agent.name,
+                                "attempt": dsml_recovery_attempts,
+                                "had_clean_text": iter_had_text_since_last_tool,
+                                "preview": (
+                                    text_filter.leaked_tool_preview[:200]
+                                    if text_filter is not None and text_filter.leaked_tool_preview
+                                    else raw_final_out[:200]
+                                ),
+                            },
+                        )
+                    yield StreamEvent(
+                        event_type="stage_change",
+                        agent_name=active_agent.name,
+                        stage="工具调用格式自动恢复",
+                        content=(
+                            f"检测到 {active_agent.name} 将工具调用误以 DSML/XML 文本形式输出，"
+                            f"系统已拦截原始标记并自动要求模型通过标准工具接口继续执行（第 {dsml_recovery_attempts}/{_MAX_DSML_RECOVERY_RETRIES} 次）..."
+                        ),
+                        metadata={
+                            "dsml_recovery_attempt": dsml_recovery_attempts,
+                            "reason": "leaked_tool_markup",
+                        },
+                    )
+                    if full_clean_parts and not full_clean_parts[-1].endswith("\n"):
+                        full_clean_parts.append("\n\n")
+                        yield StreamEvent(
+                            event_type="text_delta",
+                            agent_name=active_agent.name,
+                            stage=run_state.current_stage,
+                            content="\n\n",
+                        )
+                    dsml_nudge = (
+                        "【系统工具调用格式纠偏】你上一条输出把工具调用以 DSML 或 XML 原始文本标记"
+                        "（例如 <｜DSML｜ calls>、<tool_call>）直接写进了正文中，系统无法据此执行工具，任务尚未完成。"
+                        "严禁手写任何 DSML/XML 工具标签：若仍需执行工具，请严格通过标准 Function Calling 结构化工具接口发起调用；"
+                        "若所有步骤已全部完成，请直接用自然清晰的中文向用户总结结果与文件路径。"
+                    )
+                    current_input = list(base_hist) + [{"role": "user", "content": dsml_nudge}]
+                    pending_tool_calls.clear()
+                    pending_tool_order.clear()
+                    continue
+
+                # 自愈路径 2：模型仅输出内部思考（reasoning-only）或工具/交接后静默返回空正文 -> 自动降档思考强度无损续跑
+                if not iter_had_text_since_last_tool and not sanitized_final_out:
                     if empty_recovery_attempts < _MAX_EMPTY_RESPONSE_RETRIES:
                         empty_recovery_attempts += 1
                         base_hist = _strip_trailing_orphan_reasoning(final_input_list) or list(last_known_history)
@@ -2024,6 +2437,7 @@ async def stream_agent_turn(
             )
             break
         finally:
+            reset_active_budget_ledger(budget_token)
             reset_live_event_sink(sink_token)
             if perm_token is not None:
                 reset_active_permission_mode(perm_token)
@@ -2079,10 +2493,59 @@ async def stream_agent_turn(
                 last_known_history = list(seg_hist)
                 segment_clean_parts.clear()
 
+            hard_seg = budget_ledger.check_hard_limit(turns_used=turns_used)
+            if hard_seg is not None:
+                if hard_seg[0] == "turns":
+                    max_turns_hit = True
+                else:
+                    budget_hard_triggered = True
+                    budget_hard_dimension, budget_hard_reason = hard_seg
+                captured_history = list(seg_hist)
+                break
+
             if turns_used < resolved_max_turns:
                 auto_continuation_segments += 1
                 if auto_compact and seg_hist:
                     c_cfg = compaction_config or CompactionConfig()
+                    seg_chars = estimate_history_chars(seg_hist)
+                    # 第一级：零 Token 剪枝超长旧工具输出（保留最近完整输出与 call_id 配对）
+                    if c_cfg.enable_tool_result_pruner and seg_chars > int(c_cfg.max_chars * c_cfg.prune_trigger_ratio):
+                        pruned_seg, p_report = prune_oversized_tool_results(
+                            seg_hist,
+                            keep_recent_tool_outputs=c_cfg.prune_keep_recent_outputs,
+                            max_tool_output_chars=c_cfg.prune_tool_output_max_chars,
+                        )
+                        if p_report.pruned:
+                            seg_hist = pruned_seg
+                            last_known_history = list(seg_hist)
+                            mid_run_prune_count += 1
+                            budget_ledger.record_pruning(p_report.pruned_outputs, p_report.chars_saved)
+                            tracer = get_active_tracing_processor()
+                            if tracer is not None:
+                                tracer.log_custom_event(
+                                    "mid_run_tool_results_pruned",
+                                    {
+                                        **p_report.model_dump(mode="json"),
+                                        "segment_index": auto_continuation_segments,
+                                        "turns_used": turns_used,
+                                    },
+                                )
+                            yield StreamEvent(
+                                event_type="stage_change",
+                                agent_name="ContextCompactor",
+                                stage="工具输出前置剪枝",
+                                content=(
+                                    f"分段检查点（第 {auto_continuation_segments} 段，累计 {turns_used}/{resolved_max_turns} 步）"
+                                    f"已零成本剪枝 {p_report.pruned_outputs} 条旧工具输出"
+                                    f"（{p_report.original_chars} -> {p_report.pruned_chars} 字符，节省 {p_report.chars_saved} 字符）。"
+                                ),
+                                metadata={
+                                    **p_report.model_dump(mode="json"),
+                                    "mid_run": True,
+                                    "segment_index": auto_continuation_segments,
+                                },
+                            )
+                    # 第二级：仅在剪枝后仍超出硬字符阈值时执行完整轮次/波次安全摘要压缩
                     if estimate_history_chars(seg_hist) > c_cfg.max_chars:
                         c_client, c_model_name, c_protocol = _extract_agent_model_binding(active_agent)
                         compacted_seg, c_report = await compact_history_async(
@@ -2123,36 +2586,76 @@ async def stream_agent_turn(
                                 },
                             )
 
-                tracer = get_active_tracing_processor()
-                if tracer is not None:
-                    tracer.log_custom_event(
-                        "segment_auto_continuation",
-                        {
-                            "agent_name": active_agent.name,
+                # 检查软预算收敛阈值（步数 / Token / 时长任一首次达 80% 时引导模型优雅收敛）
+                soft_seg = budget_ledger.check_soft_threshold(turns_used=turns_used)
+                seg_continue_prompt = "请紧接上一阶段已获取的结果与进度，继续推进剩余未完成步骤直至完整交付。"
+                if soft_seg is not None:
+                    soft_dim, soft_reason = soft_seg
+                    active_agent = _apply_soft_budget_convergence(active_agent)
+                    seg_continue_prompt = budget_ledger.build_soft_convergence_prompt(soft_reason)
+                    tracer = get_active_tracing_processor()
+                    if tracer is not None:
+                        tracer.log_custom_event(
+                            "budget_soft_convergence_nudge",
+                            {
+                                "agent_name": active_agent.name,
+                                "segment_index": auto_continuation_segments,
+                                "dimension": soft_dim,
+                                "reason": soft_reason,
+                                "budget": budget_ledger.snapshot(),
+                            },
+                        )
+                    yield StreamEvent(
+                        event_type="stage_change",
+                        agent_name=active_agent.name,
+                        stage="软预算收敛提示",
+                        content=(
+                            f"资源预算进入软收敛区（{soft_reason}），"
+                            "已自动压低单步输出上限并引导智能体优先收尾交付..."
+                        ),
+                        metadata={
+                            "soft_budget_nudge": True,
+                            "segment_index": auto_continuation_segments,
+                            "dimension": soft_dim,
+                            "reason": soft_reason,
+                            "budget_summary": budget_ledger.snapshot(),
+                        },
+                    )
+                else:
+                    tracer = get_active_tracing_processor()
+                    if tracer is not None:
+                        tracer.log_custom_event(
+                            "segment_auto_continuation",
+                            {
+                                "agent_name": active_agent.name,
+                                "segment_index": auto_continuation_segments,
+                                "turns_used": turns_used,
+                                "total_budget": resolved_max_turns,
+                            },
+                        )
+                    yield StreamEvent(
+                        event_type="stage_change",
+                        agent_name=active_agent.name,
+                        stage="分段续跑",
+                        content=(
+                            f"已完成第 {auto_continuation_segments} 段执行（累计 {turns_used}/{resolved_max_turns} 步），"
+                            "上下文状态良好，正在无感续跑剩余步骤..."
+                        ),
+                        metadata={
+                            "segment_continuation": True,
                             "segment_index": auto_continuation_segments,
                             "turns_used": turns_used,
                             "total_budget": resolved_max_turns,
+                            "budget_summary": budget_ledger.snapshot(),
                         },
                     )
-                yield StreamEvent(
-                    event_type="stage_change",
-                    agent_name=active_agent.name,
-                    stage="分段续跑",
-                    content=(
-                        f"已完成第 {auto_continuation_segments} 段执行（累计 {turns_used}/{resolved_max_turns} 步），"
-                        "上下文状态良好，正在无感续跑剩余步骤..."
-                    ),
-                    metadata={
-                        "segment_continuation": True,
-                        "segment_index": auto_continuation_segments,
-                        "turns_used": turns_used,
-                        "total_budget": resolved_max_turns,
-                    },
-                )
-                current_input = _ensure_continuable_history(
-                    seg_hist,
-                    "请紧接上一阶段已获取的结果与进度，继续推进剩余未完成步骤直至完整交付。",
-                )
+                if soft_seg is not None:
+                    current_input = list(seg_hist) + [{"role": "user", "content": seg_continue_prompt}]
+                else:
+                    current_input = _ensure_continuable_history(
+                        seg_hist,
+                        seg_continue_prompt,
+                    )
                 pending_tool_calls.clear()
                 pending_tool_order.clear()
                 continue
@@ -2161,11 +2664,20 @@ async def stream_agent_turn(
             captured_history = list(seg_hist)
             break
 
-    # 触及总步数上限或死循环熔断时的无损自动收尾：关闭全部工具做一次总结，完整保留已收集的上下文
-    if (max_turns_hit or loop_breaker_triggered) and not (cancel_event is not None and cancel_event.is_set()):
+    # 触及总步数上限、Token/时长硬预算或死循环熔断时的无损自动收尾：关闭全部工具做一次总结，完整保留已收集的上下文
+    if (max_turns_hit or loop_breaker_triggered or budget_hard_triggered) and not (
+        cancel_event is not None and cancel_event.is_set()
+    ):
         active_agent = captured_last_agent
-        wrap_stage_label = "死循环熔断收尾" if loop_breaker_triggered else "步数上限收尾"
-        wrap_task_title = "死循环熔断收尾与进度总结" if loop_breaker_triggered else "步数上限收尾与阶段性总结"
+        if loop_breaker_triggered:
+            wrap_stage_label = "死循环熔断收尾"
+            wrap_task_title = "死循环熔断收尾与进度总结"
+        elif budget_hard_triggered:
+            wrap_stage_label = "预算上限收尾"
+            wrap_task_title = "预算上限收尾与阶段性总结"
+        else:
+            wrap_stage_label = "步数上限收尾"
+            wrap_task_title = "步数上限收尾与阶段性总结"
         if reset_task_steps and not run_state.task_steps_manual:
             _push_auto_task_step(run_state.task_steps, wrap_task_title, status="in_progress")
             t_ev = _make_task_event(active_agent.name)
@@ -2175,13 +2687,18 @@ async def stream_agent_turn(
         tracer = get_active_tracing_processor()
         if tracer is not None:
             tracer.log_custom_event(
-                "loop_breaker_graceful_wrapup" if loop_breaker_triggered else "max_turns_graceful_wrapup",
+                "loop_breaker_graceful_wrapup"
+                if loop_breaker_triggered
+                else ("budget_hard_graceful_wrapup" if budget_hard_triggered else "max_turns_graceful_wrapup"),
                 {
                     "agent_name": active_agent.name,
                     "max_turns": resolved_max_turns,
                     "turns_used": turns_used,
                     "loop_breaker": loop_breaker_triggered,
-                    "reason": loop_breaker_final_reason,
+                    "budget_hard": budget_hard_triggered,
+                    "budget_dimension": budget_hard_dimension,
+                    "reason": loop_breaker_final_reason or budget_hard_reason,
+                    "budget": budget_ledger.snapshot(),
                 },
             )
 
@@ -2193,15 +2710,23 @@ async def stream_agent_turn(
                 f"当前任务触发死循环/连续报错熔断保护（{loop_breaker_final_reason}），"
                 "已停止无效重试，正在基于已收集的全部真实结果为你汇总进展与卡点。"
                 if loop_breaker_triggered
-                else f"当前任务已达到单轮最大工具调用步数上限（{resolved_max_turns} 步），"
-                "正在基于已收集的全部检索与执行结果为你汇总阶段性结论。"
+                else (
+                    f"当前任务触达硬资源预算（{budget_hard_reason}），"
+                    "正在基于已收集的全部真实结果为你汇总阶段性结论。"
+                    if budget_hard_triggered
+                    else f"当前任务已达到单轮最大工具调用步数上限（{resolved_max_turns} 步），"
+                    "正在基于已收集的全部检索与执行结果为你汇总阶段性结论。"
+                )
             ),
             metadata={
                 "max_turns": resolved_max_turns,
                 "turns_used": turns_used,
                 "graceful_wrapup": True,
                 "loop_breaker": loop_breaker_triggered,
-                "reason": loop_breaker_final_reason,
+                "budget_hard": budget_hard_triggered,
+                "budget_dimension": budget_hard_dimension,
+                "reason": loop_breaker_final_reason or budget_hard_reason,
+                "budget_summary": budget_ledger.snapshot(),
             },
         )
 
@@ -2233,6 +2758,15 @@ async def stream_agent_turn(
                     "2. 明确指出卡住的具体报错或瓶颈原因，说明需要用户补充哪些参数、文件或权限；\n"
                     "3. 告知用户前面所有上下文与中间产物均已完整保留，给出调整指令后即可无缝继续。"
                 )
+        elif budget_hard_triggered:
+            wrapup_instruction = (
+                f"【系统预算上限收尾要求】当前任务已触达硬资源预算上限（{budget_hard_reason}），"
+                "全部工具已在本步临时关闭。请绝对不要尝试调用工具，直接基于上方已经获得的真实结果、数值指标与文件路径，"
+                "向用户输出清晰、扎实的阶段性交付总结：\n"
+                "1. 归纳已经完成的核心进展、关键结论与落盘文件路径；\n"
+                "2. 列出尚未执行完的剩余步骤；\n"
+                "3. 告知用户前面上下文与中间产物均已完整保留，直接回复“继续”即可从断点无缝推进。"
+            )
         else:
             wrapup_instruction = (
                 f"【系统步数上限收尾要求】当前任务已执行满单轮最大工具调用步数上限（{resolved_max_turns} 步），"
@@ -2243,12 +2777,19 @@ async def stream_agent_turn(
                 "3. 在结尾明确告知用户：前面所有上下文与中间产物均已完整保留，直接回复“继续”即可从当前断点无缝接着做。"
             )
 
-        # 若历史末尾恰好是 assistant 文本消息，补一条轻量续写指令确保模型有明确回复轮次；
-        # 若末尾是 function_call_output 或 user（99% 场景），直接送入模型即可完美兼容全部国产/OpenAI 接口
-        synth_input: list[Any] = _ensure_continuable_history(
-            clean_history,
-            "请基于以上已获取的全部进展直接输出阶段性总结，并说明后续步骤。",
+        # 关键根治：把含原始 function_call/function_call_output 的历史展平为纯文本对话，并显式追加末尾 user 总结指令。
+        # 这样在 tools=[] 环境下，DeepSeek 等模型的聊天模板中不再残留工具调用上下文，绝不会再吐出 <｜｜DSML｜｜ calls> 垃圾文本。
+        flattened_summary_history = _flatten_history_for_no_tool_summary(clean_history)
+        synth_user_prompt = (
+            "【系统指令：当前阶段所有工具已暂时关闭，严禁输出任何工具调用或 <｜DSML｜...>/<tool_call> 等 XML 标记】\n"
+            "请直接用自然、清晰、平实的中文向用户汇报当前真实进展：\n"
+            "1. 列出已经实际完成的操作、落盘文件路径与关键数据结果；\n"
+            "2. 说明尚未完成的剩余步骤（以及遇到的卡点，如有）；\n"
+            "3. 告知用户前面上下文与产物均已完整保留，直接回复「继续」即可接着完成。"
         )
+        synth_input: list[Any] = flattened_summary_history + [
+            {"role": "user", "content": synth_user_prompt}
+        ]
 
         _, active_m_name, _ = _extract_agent_model_binding(active_agent)
         synth_model_settings = _step_down_model_settings(
@@ -2282,7 +2823,8 @@ async def stream_agent_turn(
             )
 
         synth_parts: list[str] = []
-        synth_filter = HumanStyleStreamFilter() if apply_human_style else None
+        # 即使关闭去 AI 味，也始终开启流式 DSML 拦截过滤，杜绝向用户界面泄露原始工具标签
+        synth_filter = HumanStyleStreamFilter()
         synth_cancel_watcher: Optional[asyncio.Task[None]] = None
         try:
             synth_streamed = Runner.run_streamed(
@@ -2308,7 +2850,7 @@ async def stream_agent_turn(
                     delta = s_ev.data.delta or ""
                     if not delta:
                         continue
-                    piece = synth_filter.feed(delta) if synth_filter is not None else delta
+                    piece = synth_filter.feed(delta)
                     if piece:
                         synth_parts.append(piece)
                         full_clean_parts.append(piece)
@@ -2319,17 +2861,16 @@ async def stream_agent_turn(
                             content=piece,
                         )
 
-            if synth_filter is not None:
-                tail = synth_filter.flush()
-                if tail:
-                    synth_parts.append(tail)
-                    full_clean_parts.append(tail)
-                    yield StreamEvent(
-                        event_type="text_delta",
-                        agent_name=active_agent.name,
-                        stage=wrap_stage_label,
-                        content=tail,
-                    )
+            tail = synth_filter.flush()
+            if tail:
+                synth_parts.append(tail)
+                full_clean_parts.append(tail)
+                yield StreamEvent(
+                    event_type="text_delta",
+                    agent_name=active_agent.name,
+                    stage=wrap_stage_label,
+                    content=tail,
+                )
 
             if cancel_event is not None and cancel_event.is_set():
                 _auto_mark_in_progress_cancelled(run_state.task_steps)
@@ -2349,10 +2890,11 @@ async def stream_agent_turn(
                 return
 
             if not synth_parts and synth_streamed.final_output:
+                s_clean_raw, _ = strip_leaked_tool_markup(str(synth_streamed.final_output))
                 s_fallback = (
-                    clean_human_style_text(str(synth_streamed.final_output))
+                    clean_human_style_text(s_clean_raw)
                     if apply_human_style
-                    else str(synth_streamed.final_output)
+                    else s_clean_raw
                 )
                 if s_fallback:
                     synth_parts.append(s_fallback)
@@ -2364,12 +2906,18 @@ async def stream_agent_turn(
                         content=s_fallback,
                     )
 
-            synth_text = "".join(synth_parts).strip()
+            synth_text, _ = strip_leaked_tool_markup("".join(synth_parts))
+            synth_text = synth_text.strip()
             if not synth_text:
                 synth_text = _build_fallback_wrapup_text(
                     resolved_max_turns,
                     run_state,
-                    loop_breaker_reason=loop_breaker_final_reason if loop_breaker_triggered else None,
+                    loop_breaker_reason=(
+                        loop_breaker_final_reason
+                        if loop_breaker_triggered
+                        else (budget_hard_reason if budget_hard_triggered else None)
+                    ),
+                    executed_tools=executed_tool_names,
                 )
                 full_clean_parts.append(synth_text)
                 yield StreamEvent(
@@ -2387,7 +2935,12 @@ async def stream_agent_turn(
             fallback_msg = _build_fallback_wrapup_text(
                 resolved_max_turns,
                 run_state,
-                loop_breaker_reason=loop_breaker_final_reason if loop_breaker_triggered else None,
+                loop_breaker_reason=(
+                    loop_breaker_final_reason
+                    if loop_breaker_triggered
+                    else (budget_hard_reason if budget_hard_triggered else None)
+                ),
+                executed_tools=executed_tool_names,
             )
             full_clean_parts.append(fallback_msg)
             yield StreamEvent(
@@ -2402,7 +2955,13 @@ async def stream_agent_turn(
                 synth_cancel_watcher.cancel()
 
     # 最终非空兜底防线：绝不静默产出空正文（排除已发 error 或已处理收尾的分支）
-    if not max_turns_hit and not loop_breaker_triggered and not had_terminal_error and not "".join(segment_clean_parts).strip():
+    if (
+        not max_turns_hit
+        and not loop_breaker_triggered
+        and not budget_hard_triggered
+        and not had_terminal_error
+        and not "".join(segment_clean_parts).strip()
+    ):
         empty_fallback = _build_empty_response_fallback_text(
             active_agent.name,
             run_state,
@@ -2421,6 +2980,9 @@ async def stream_agent_turn(
             final_input_list = _strip_trailing_orphan_reasoning(last_known_history)
 
     run_state.active_agent_name = active_agent.name
+    budget_ledger.set_turns_used(turns_used)
+    budget_snap = budget_ledger.snapshot()
+    run_state.budget_summary = budget_snap
 
     if reset_task_steps and run_state.task_steps:
         _auto_mark_in_progress_done(run_state.task_steps)
@@ -2436,15 +2998,23 @@ async def stream_agent_turn(
         "turns_used": turns_used,
         "auto_segments": auto_continuation_segments,
         "mid_run_compactions": mid_run_compaction_count,
+        "mid_run_prunes": mid_run_prune_count,
+        "budget_summary": budget_snap,
+        "soft_budget_nudge_emitted": budget_ledger.soft_nudge_emitted,
+        "budget_hard_triggered": budget_hard_triggered,
+        "budget_hard_dimension": budget_hard_dimension,
         "loop_breaker_triggered": loop_breaker_triggered,
         "loop_breaker_nudges": loop_nudge_count,
         "empty_recovery_attempts": empty_recovery_attempts,
         "truncation_continuations": truncation_continuations,
+        "dsml_recovery_attempts": dsml_recovery_attempts,
         "injected_messages_count": injected_messages_count,
         "had_error": had_terminal_error,
     }
     if max_turns_hit:
         done_metadata["max_turns"] = resolved_max_turns
+    if budget_hard_triggered and budget_hard_reason:
+        done_metadata["budget_hard_reason"] = budget_hard_reason
     if loop_breaker_triggered and loop_breaker_final_reason:
         done_metadata["loop_breaker_reason"] = loop_breaker_final_reason
 

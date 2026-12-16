@@ -20,7 +20,7 @@ from app.routers.models import (
     build_runtime_from_config,
     resolve_user_model_selection,
 )
-from app.routers.workspace import ensure_active_workspace
+from app.routers.workspace import ensure_active_workspace, ensure_active_workspace_for_app
 from dynopt.agents.common import (
     MCP_DISPLAY_LABELS,
     normalize_enabled_mcps,
@@ -38,6 +38,7 @@ from dynopt.hitl import (
 from dynopt.multimodal import build_multimodal_user_item
 from dynopt.runner import ApprovalHandler, StreamEvent, stream_agent_turn
 from dynopt.skills import load_skill_content
+from dynopt.tools.background_jobs import reset_active_job_context, set_active_job_context
 from dynopt.tools.interaction import reset_user_options_handler, set_user_options_handler
 from dynopt.tools.workspace import reset_active_workspace_root, set_active_workspace_root
 from dynopt.workflow import WorkflowEngine
@@ -423,15 +424,15 @@ def _expand_skill_prefix(message: str) -> str:
     )
 
 
-def _select_active_mcp_servers(
-    request: Request,
+def _select_active_mcp_servers_for_app(
+    app: Any,
     enabled_mcps: list[str],
 ) -> tuple[list[Any], list[str], list[str]]:
-    """按本次用户显式勾选的外部检索源过滤活跃 MCP 服务；未勾选返回空列表（严格仅本地库）。"""
+    """按本次显式勾选的外部检索源过滤活跃 MCP 服务；未勾选返回空列表（严格仅本地库）。"""
     wanted = normalize_enabled_mcps(enabled_mcps)
     if not wanted:
         return [], [], []
-    live_servers = list(getattr(request.app.state, "mcp_servers", []) or [])
+    live_servers = list(getattr(app.state, "mcp_servers", []) or [])
     by_name: dict[str, Any] = {}
     for srv in live_servers:
         s_name = str(getattr(srv, "name", "") or "").strip()
@@ -449,8 +450,15 @@ def _select_active_mcp_servers(
     return selected, connected, missing
 
 
-async def _default_kernel_stream(
+def _select_active_mcp_servers(
     request: Request,
+    enabled_mcps: list[str],
+) -> tuple[list[Any], list[str], list[str]]:
+    return _select_active_mcp_servers_for_app(request.app, enabled_mcps)
+
+
+async def run_kernel_stream_for_app(
+    app: Any,
     user_id: str,
     message: str,
     mode: Literal["chat", "solve"],
@@ -469,15 +477,15 @@ async def _default_kernel_stream(
     cancel_event: Optional[asyncio.Event] = None,
     injected_messages: Optional[asyncio.Queue[Any]] = None,
 ) -> AsyncIterator[StreamEvent]:
-    """生产模式：消费核心内核 StreamEvent 流（支持多模型路由、外部 MCP 按需开关、Plan/Goal 执行模式、多模态读图与协作取消）。"""
-    db = request.app.state.db
+    """生产模式：直接基于 FastAPI app.state 消费核心内核 StreamEvent 流（同时支撑用户对话与后台任务自动唤醒续跑）。"""
+    db = app.state.db
     selection = model_selection or resolve_user_model_selection(db, user_id, model_config_id)
     custom_cfg = selection.get("custom_cfg")
 
     norm_mcps = normalize_enabled_mcps(enabled_mcps or [])
     eff_exec_mode = normalize_execution_mode(execution_mode)
     local_only = len(norm_mcps) == 0
-    selected_mcps, connected_mcps, missing_mcps = _select_active_mcp_servers(request, norm_mcps)
+    selected_mcps, connected_mcps, missing_mcps = _select_active_mcp_servers_for_app(app, norm_mcps)
 
     run_state.enabled_mcps = list(norm_mcps)
     run_state.retrieval_scope_controlled = True
@@ -490,7 +498,7 @@ async def _default_kernel_stream(
             custom_cfg,
             effort_override=reasoning_effort,
         )
-        team = request.app.state.build_team_with_model(
+        team = app.state.build_team_with_model(
             custom_model,
             custom_settings,
             mcp_servers=selected_mcps,
@@ -500,7 +508,7 @@ async def _default_kernel_stream(
         effective_ctx = context_window or cfg_ctx
     else:
         default_settings, default_ctx = build_kernel_default_settings(reasoning_effort)
-        team = request.app.state.build_team_with_model(
+        team = app.state.build_team_with_model(
             None,
             default_settings,
             mcp_servers=selected_mcps,
@@ -561,7 +569,7 @@ async def _default_kernel_stream(
     compact_cfg = CompactionConfig(max_chars=min(max(16_000, int(effective_ctx * 2.0)), 240_000))
 
     # 绑定当前用户激活的项目工作区目录与本地权限档位（Request Review / Default / Auto / Turbo）
-    active_ws = ensure_active_workspace(request, user_id)
+    active_ws = ensure_active_workspace_for_app(app, user_id)
     effective_perm = normalize_permission_mode(
         permission_mode or active_ws.get("effective_permission_mode") or "default",
         allow_none=False,
@@ -600,20 +608,10 @@ async def _default_kernel_stream(
                 if history
                 else team.coordinator
             )
-            # 按执行模式区分合理的单轮循环与分段压缩预算：
-            #   - plan（计划模式）：14 步上限 / 10 步检查点，快查快出计划；
-            #   - standard（标准对话）：24 步上限 / 12 步检查点，既够完整改代码/审稿，又防止 200 步空转不给答案；
-            #   - goal（目标模式）：放开至 320 步 / 40 步分段，用于长链路端到端闭环（若用户显式设 DYNOPT_MAX_TURNS 则尊重环境变量）。
-            has_env_turn_override = bool((os.environ.get("DYNOPT_MAX_TURNS") or "").strip())
-            if eff_exec_mode == "goal" or has_env_turn_override:
-                turn_budget: Optional[int] = None
-                seg_budget: Optional[int] = None
-            elif eff_exec_mode == "plan":
-                turn_budget = 14
-                seg_budget = 10
-            else:
-                turn_budget = 24
-                seg_budget = 12
+            # 步数与 Token/时长软硬预算统一由内核 dynopt/budget.py 按执行模式分层解析（Plan 24/12、Standard 120/30、Goal 320/40），
+            # 且均支持环境变量 DYNOPT_MAX_TURNS / DYNOPT_MAX_TOKENS_BUDGET / DYNOPT_MAX_WALL_SECONDS 覆盖
+            turn_budget: Optional[int] = None
+            seg_budget: Optional[int] = None
 
             async for ev in stream_agent_turn(
                 starting_agent,
@@ -631,6 +629,48 @@ async def _default_kernel_stream(
     finally:
         reset_active_permission_mode(perm_token)
         reset_active_workspace_root(ws_token)
+
+
+async def _default_kernel_stream(
+    request: Request,
+    user_id: str,
+    message: str,
+    mode: Literal["chat", "solve"],
+    run_state: RunState,
+    history: list[Any],
+    approval_handler: ApprovalHandler,
+    *,
+    image_paths: list[Path],
+    model_config_id: Optional[str] = None,
+    model_selection: Optional[dict[str, Any]] = None,
+    reasoning_effort: Optional[str] = None,
+    context_window: Optional[int] = None,
+    permission_mode: Optional[str] = None,
+    enabled_mcps: Optional[list[str]] = None,
+    execution_mode: Literal["standard", "plan", "goal"] = "standard",
+    cancel_event: Optional[asyncio.Event] = None,
+    injected_messages: Optional[asyncio.Queue[Any]] = None,
+) -> AsyncIterator[StreamEvent]:
+    async for ev in run_kernel_stream_for_app(
+        request.app,
+        user_id,
+        message,
+        mode,
+        run_state,
+        history,
+        approval_handler,
+        image_paths=image_paths,
+        model_config_id=model_config_id,
+        model_selection=model_selection,
+        reasoning_effort=reasoning_effort,
+        context_window=context_window,
+        permission_mode=permission_mode,
+        enabled_mcps=enabled_mcps,
+        execution_mode=execution_mode,
+        cancel_event=cancel_event,
+        injected_messages=injected_messages,
+    ):
+        yield ev
 
 
 @router.post("/{chat_id}/stream")
@@ -862,7 +902,22 @@ async def stream_chat_turn(
 
         async def _producer() -> None:
             nonlocal new_history
+            # 刷新当前运行事件循环供后台训练任务完成后跨线程唤醒使用
+            request.app.state.event_loop = asyncio.get_running_loop()
             opts_token = set_user_options_handler(web_options_handler)
+            job_ctx_token = set_active_job_context(
+                chat_id=chat_id,
+                user_id=user["user_id"],
+                auto_resume_depth=0,
+                run_meta={
+                    "model_config_id": body.model_config_id,
+                    "reasoning_effort": body.reasoning_effort,
+                    "context_window": body.context_window,
+                    "permission_mode": body.permission_mode,
+                    "enabled_mcps": list(body.enabled_mcps),
+                    "execution_mode": body.execution_mode,
+                },
+            )
             cur_history: list[Any] = list(prev_history)
             pending_done_ev: Optional[StreamEvent] = None
             try:
@@ -1019,6 +1074,7 @@ async def stream_chat_turn(
                 )
             finally:
                 run_entry["accepting_inject"] = False
+                reset_active_job_context(job_ctx_token)
                 reset_user_options_handler(opts_token)
                 await queue.put(None)
 

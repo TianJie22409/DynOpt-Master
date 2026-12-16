@@ -137,6 +137,30 @@ export interface PendingImage {
   height: number;
 }
 
+export interface BackgroundJobItem {
+  job_id: string;
+  chat_id: string;
+  user_id?: string;
+  label: string;
+  command: string;
+  cwd: string;
+  log_path: string;
+  expected_outputs?: string[];
+  on_complete_instruction?: string;
+  auto_resume: boolean;
+  auto_resume_depth: number;
+  max_auto_resume_depth: number;
+  timeout_seconds: number;
+  status: "running" | "completed" | "failed" | "cancelled" | "timed_out";
+  pid?: number | null;
+  exit_code?: number | null;
+  started_at: string;
+  finished_at?: string | null;
+  duration_seconds: number;
+  error_message?: string;
+  log_tail?: string;
+}
+
 export type PermissionMode = "request_review" | "default" | "auto" | "turbo";
 
 export interface WorkspaceRecord {

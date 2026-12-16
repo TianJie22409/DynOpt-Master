@@ -16,6 +16,11 @@ from dynopt.hitl import HitlPolicy
 from dynopt.knowledge import get_default_knowledge_base, search_research_literature
 from dynopt.sandbox import list_solver_templates, read_solver_template
 from dynopt.streaming import with_human_style
+from dynopt.tools.background_jobs import (
+    get_background_job_status,
+    make_cancel_background_job_tool,
+    make_start_background_job_tool,
+)
 from dynopt.tools.conventions import load_math_convention_section
 from dynopt.tools.local_files import read_local_file
 from dynopt.tools.web import web_search
@@ -132,6 +137,9 @@ def build_debugger_agent(model, *, hitl_policy: Optional[HitlPolicy] = None) -> 
             search_workspace_code,
             make_edit_workspace_file_tool(pol),
             make_workspace_command_tool(pol),
+            make_start_background_job_tool(pol),
+            get_background_job_status,
+            make_cancel_background_job_tool(pol),
             record_pitfall_card,
             load_math_convention_section,
             list_solver_templates,

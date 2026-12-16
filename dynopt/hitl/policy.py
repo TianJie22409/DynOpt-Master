@@ -128,6 +128,8 @@ _AUTO_RISKY_CMD_RE = re.compile(
 # Request Review 模式下逐条需要人工审批的命令/执行/写盘/外派工具清单
 _REVIEW_REQUIRED_TOOLS: dict[str, tuple[Literal["medium", "high"], str]] = {
     "run_workspace_command": ("high", "执行项目工作区终端命令"),
+    "start_background_job": ("high", "在后台启动长耗时训练或脚本任务"),
+    "cancel_background_job": ("medium", "终止正在运行的后台训练或脚本进程"),
     "edit_workspace_file": ("medium", "新建或修改项目工作区文件"),
     "run_in_cuda_sandbox": ("medium", "在 CUDA 科学计算沙盒中执行代码"),
     "run_python_analysis": ("medium", "运行 Python 科学计算与分析脚本"),
@@ -231,8 +233,10 @@ def evaluate_hitl_approval(
         if tool_name in _REVIEW_REQUIRED_TOOLS:
             risk, label = _REVIEW_REQUIRED_TOOLS[tool_name]
             detail = ""
-            if tool_name == "run_workspace_command":
+            if tool_name in ("run_workspace_command", "start_background_job"):
                 detail = f"：`{str(args.get('command', '')).strip()[:120]}`"
+            elif tool_name == "cancel_background_job":
+                detail = f"：`{str(args.get('job_id', '')).strip()}`"
             elif tool_name == "edit_workspace_file":
                 target_file = args.get("rel_path") or args.get("file_path") or "<未指定>"
                 op_mode = str(args.get("mode", "replace")).strip().lower()
@@ -267,13 +271,13 @@ def evaluate_hitl_approval(
 
     # 3. Auto（智能放行）：常规编辑/计算/开发命令自动放行，仅破坏性命令或超重算力暂停确认
     if mode == "auto":
-        if tool_name == "run_workspace_command":
+        if tool_name in ("run_workspace_command", "start_background_job"):
             cmd = str(args.get("command", "")).strip()
             if is_risky_command_for_auto_mode(cmd):
                 return ApprovalRequest(
                     tool_name=tool_name,
                     risk_level="high",
-                    reason=f"[智能放行] 检测到高风险或破坏性终端命令 `{cmd[:120]}`，已暂停等待你人工确认。",
+                    reason=f"[智能放行] 检测到高风险或破坏性命令 `{cmd[:120]}`，已暂停等待你人工确认。",
                     arguments_preview=preview,
                     call_id=call_id,
                 )
@@ -382,6 +386,18 @@ def evaluate_hitl_approval(
                 arguments_preview=preview,
                 call_id=call_id,
             )
+
+    if tool_name == "start_background_job":
+        cmd = str(args.get("command", "")).strip()
+        lbl = str(args.get("label", "")).strip()
+        tag = f"「{lbl}」" if lbl else ""
+        return ApprovalRequest(
+            tool_name=tool_name,
+            risk_level="medium",
+            reason=f"即将在后台启动长耗时任务{tag} `{cmd[:120]}`（完成后自动唤醒汇报），是否批准启动？",
+            arguments_preview=preview,
+            call_id=call_id,
+        )
 
     return None
 

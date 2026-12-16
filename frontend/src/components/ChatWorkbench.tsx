@@ -9,6 +9,7 @@ import {
 } from "@/lib/motion";
 import {
   AlertCircle,
+  ArrowDown,
   ArrowUp,
   BookOpen,
   Brain,
@@ -47,12 +48,14 @@ import {
   splitThinkContent,
 } from "@/lib/api";
 import { copyTextToClipboard } from "@/lib/clipboard";
+import { BackgroundJobsBar } from "@/components/BackgroundJobsBar";
 import { LocalPermissionsPicker } from "@/components/LocalPermissionsPicker";
 import { MarkdownMath } from "@/components/MarkdownMath";
 import { QueuedMessagesBar } from "@/components/QueuedMessagesBar";
 import { TaskChecklistCard } from "@/components/TaskChecklistCard";
 import { UserOptionsCard } from "@/components/UserOptionsCard";
 import type {
+  BackgroundJobItem,
   ExecutionMode,
   FileLinkRequest,
   KernelDefaultInfo,
@@ -98,6 +101,7 @@ export interface ModelPickerEntry {
 }
 
 interface ChatWorkbenchProps {
+  chatId?: string | null;
   entries: UiChatEntry[];
   runMode: "chat" | "solve";
   streaming: boolean;
@@ -117,6 +121,9 @@ interface ChatWorkbenchProps {
   onCancelQueued: (id: string) => void;
   taskSteps: TaskStepItem[];
   onDismissTaskSteps: () => void;
+  backgroundJobs: BackgroundJobItem[];
+  onCancelBackgroundJob: (jobId: string) => Promise<void> | void;
+  onDismissBackgroundJob: (jobId: string) => void;
   onQuickSlashAction: (item: SlashCommandItem) => void;
   // Model Picker props
   modelEntries: ModelPickerEntry[];
@@ -190,6 +197,7 @@ type RenderBlock =
   | { type: "process_group"; id: string; items: UiChatEntry[] };
 
 export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
+  chatId,
   entries,
   runMode,
   streaming,
@@ -209,6 +217,9 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
   onCancelQueued,
   taskSteps,
   onDismissTaskSteps,
+  backgroundJobs,
+  onCancelBackgroundJob,
+  onDismissBackgroundJob,
   onQuickSlashAction,
   modelEntries,
   activeModelKey,
@@ -316,11 +327,101 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
   const activeAddonsCount =
     enabledMcps.length + (executionMode !== "standard" ? 1 : 0);
 
-  // Auto-scroll smoothly when entries update
+  // 智能贴底跟随：仅当用户停留在底部时跟随新流式输出；用户一旦向上滑即锁定阅读位置，绝不强行拉回底部
+  const stickToBottomRef = useRef(true);
+  const isProgrammaticScrollRef = useRef(false);
+  const lastScrollTopRef = useRef(0);
+  const prevChatIdRef = useRef<string | null | undefined>(chatId);
+  const prevUserMsgCountRef = useRef(0);
+  const [showScrollDown, setShowScrollDown] = useState(false);
+
+  const scrollToBottomNow = (behavior: ScrollBehavior = "auto") => {
+    const el = scrollRef.current;
+    if (!el) return;
+    isProgrammaticScrollRef.current = true;
+    if (behavior === "smooth") {
+      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+      window.setTimeout(() => {
+        isProgrammaticScrollRef.current = false;
+        if (scrollRef.current) lastScrollTopRef.current = scrollRef.current.scrollTop;
+      }, 360);
+    } else {
+      el.scrollTop = el.scrollHeight;
+      lastScrollTopRef.current = el.scrollTop;
+      window.requestAnimationFrame(() => {
+        if (scrollRef.current) lastScrollTopRef.current = scrollRef.current.scrollTop;
+        isProgrammaticScrollRef.current = false;
+      });
+    }
+  };
+
+  // 切换会话时重置为贴底并滚到该会话最新处
+  useEffect(() => {
+    if (prevChatIdRef.current !== chatId) {
+      prevChatIdRef.current = chatId;
+      prevUserMsgCountRef.current = entries.filter((e) => e.kind === "user").length;
+      stickToBottomRef.current = true;
+      setShowScrollDown(false);
+      scrollToBottomNow("auto");
+    }
+  }, [chatId, entries]);
+
+  // 仅当保持贴底状态或用户刚发送新消息时才自动滚动，绝不打断用户向上翻阅历史内容
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    const userCount = entries.filter((e) => e.kind === "user").length;
+    const userJustSent = userCount > prevUserMsgCountRef.current;
+    prevUserMsgCountRef.current = userCount;
+
+    if (userJustSent) {
+      stickToBottomRef.current = true;
+      setShowScrollDown(false);
+      scrollToBottomNow("auto");
+      return;
+    }
+
+    if (stickToBottomRef.current) {
+      scrollToBottomNow("auto");
+    } else {
+      const dist = el.scrollHeight - el.scrollTop - el.clientHeight;
+      setShowScrollDown(dist > 60);
+    }
   }, [entries]);
+
+  const handleMessagesWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (e.deltaY < 0) {
+      isProgrammaticScrollRef.current = false;
+      stickToBottomRef.current = false;
+      const el = scrollRef.current;
+      if (el && el.scrollHeight - el.scrollTop - el.clientHeight > 24) {
+        setShowScrollDown(true);
+      }
+    }
+  };
+
+  const handleMessagesScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const scrolledUp = el.scrollTop < lastScrollTopRef.current - 2;
+    lastScrollTopRef.current = el.scrollTop;
+
+    if (isProgrammaticScrollRef.current) {
+      if (distFromBottom <= 8) isProgrammaticScrollRef.current = false;
+      return;
+    }
+
+    if (scrolledUp && distFromBottom > 4) {
+      stickToBottomRef.current = false;
+      setShowScrollDown(distFromBottom > 40);
+    } else if (!scrolledUp && distFromBottom <= 24) {
+      stickToBottomRef.current = true;
+      setShowScrollDown(false);
+    } else if (!stickToBottomRef.current) {
+      setShowScrollDown(distFromBottom > 60);
+    }
+  };
 
   // Close picker on outside click / Escape
   useEffect(() => {
@@ -428,11 +529,23 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
   return (
     <div className="flex h-full min-h-0 flex-col bg-[var(--bg-canvas)]">
       {/* Centered Reading Stream */}
-      <div
-        ref={scrollRef}
-        id="messagesBox"
-        className={`quiet-scroll flex-1 px-6 py-6 ${hideProcess ? "hide-process" : ""}`}
-      >
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={scrollRef}
+          id="messagesBox"
+          onWheel={handleMessagesWheel}
+          onScroll={handleMessagesScroll}
+          onMouseDown={(e) => {
+            const el = scrollRef.current;
+            if (el && e.clientX >= el.getBoundingClientRect().right - 20) {
+              isProgrammaticScrollRef.current = false;
+            }
+          }}
+          onTouchStart={() => {
+            isProgrammaticScrollRef.current = false;
+          }}
+          className={`quiet-scroll flex-1 px-6 py-6 ${hideProcess ? "hide-process" : ""}`}
+        >
         <div
           className={`mx-auto flex w-full max-w-[820px] flex-col gap-5 ${
             blocks.length === 0 ? "min-h-full justify-center" : ""
@@ -794,6 +907,32 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
                   p.toLowerCase().endsWith(".png")
                 ),
               ];
+              const budgetInfo = item.runStateSummary?.budget_summary;
+              const budgetTokens = Number(budgetInfo?.total_tokens || 0);
+              const budgetTurns = Number(budgetInfo?.turns_used || 0);
+              const budgetPruned = Number(budgetInfo?.pruned_tool_outputs || 0);
+              const budgetSubTokens = Number(budgetInfo?.subagent_tokens || 0);
+              const budgetLabel =
+                !parsed.inProgress && budgetInfo && (budgetTokens > 0 || budgetTurns > 1 || budgetPruned > 0)
+                  ? [
+                      budgetTurns > 0 ? `${budgetTurns}/${budgetInfo.max_turns || 120} 步` : "",
+                      budgetTokens > 0
+                        ? `${budgetTokens >= 1000 ? `${(budgetTokens / 1000).toFixed(1)}k` : budgetTokens} tok${
+                            budgetSubTokens > 0
+                              ? `（含子专家 ${
+                                  budgetSubTokens >= 1000
+                                    ? `${(budgetSubTokens / 1000).toFixed(1)}k`
+                                    : budgetSubTokens
+                                }）`
+                              : ""
+                          }`
+                        : "",
+                      budgetPruned > 0 ? `已剪枝 ${budgetPruned} 条` : "",
+                      budgetInfo.soft_nudge_emitted ? "软预算收敛" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : "";
 
               return (
                 <div
@@ -817,6 +956,14 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
                         <span className="shrink-0 text-[12px] text-[var(--ink-muted)]">
                           {roleMeta.zhRole}
                         </span>
+                        {budgetLabel && (
+                          <span
+                            className="hidden shrink-0 rounded-full border border-[var(--border)] bg-[var(--bg-rail)] px-2 py-0.5 text-[10.5px] font-normal text-[var(--ink-muted)] sm:inline-flex"
+                            title="本轮主控与子专家共享预算消耗与上下文剪枝统计"
+                          >
+                            {budgetLabel}
+                          </span>
+                        )}
                       </span>
                       {parsed.answerText && (
                         <button
@@ -937,6 +1084,34 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
             })
           )}
         </div>
+        </div>
+
+        {/* Floating Back-to-Bottom Pill when reading history during or after streaming */}
+        <AnimatePresence>
+          {showScrollDown && (
+            <motion.button
+              id="btnScrollToBottom"
+              key="btnScrollToBottom"
+              type="button"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 8 }}
+              transition={IOS_SPRING_SNAPPY}
+              onClick={() => {
+                stickToBottomRef.current = true;
+                setShowScrollDown(false);
+                scrollToBottomNow("smooth");
+              }}
+              className="surface-popover btn-press absolute bottom-3 right-6 z-20 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-medium text-[var(--ink)] hover:border-[var(--accent-border)] hover:text-[var(--accent)]"
+            >
+              {streaming && (
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--accent)]" />
+              )}
+              <ArrowDown strokeWidth={1.75} className="h-3.5 w-3.5" />
+              <span>{streaming ? "回到最新输出" : "回到底部"}</span>
+            </motion.button>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Bottom Matte Composer Dock */}
@@ -1167,6 +1342,14 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
               </motion.div>
             )}
           </AnimatePresence>
+
+          {/* Running / Recent Background Training & Long Script Jobs */}
+          <BackgroundJobsBar
+            jobs={backgroundJobs}
+            onCancelJob={onCancelBackgroundJob}
+            onDismissJob={onDismissBackgroundJob}
+            onOpenFileLink={onOpenFileLink}
+          />
 
           {/* Live Running Task Checklist (Max 4-item sliding window) */}
           <TaskChecklistCard

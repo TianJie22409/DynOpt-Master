@@ -84,6 +84,10 @@ class ResearchRunState(BaseModel):
         default="standard",
         description="执行模式：standard（标准）/ plan（计划模式）/ goal（目标模式）",
     )
+    budget_summary: Optional[dict[str, Any]] = Field(
+        default=None,
+        description="最近一次运行的软/硬资源预算快照（步数、主控与子专家合并 Token、耗时与剪枝统计）",
+    )
 
     def set_task_steps(
         self,
@@ -145,6 +149,7 @@ class ResearchRunState(BaseModel):
         self.last_guardrail_event = None
         self.task_steps = []
         self.task_steps_manual = False
+        self.budget_summary = None
 
     def restore_from_summary(self, summary: Optional[dict[str, Any]]) -> None:
         """从跨轮次持久化的 compact_summary 安全恢复轻量指针状态（绝不恢复大数组）。"""
@@ -174,6 +179,8 @@ class ResearchRunState(BaseModel):
             self.enabled_mcps = [str(m) for m in summary["enabled_mcps"] if m]
         if summary.get("execution_mode") in ("standard", "plan", "goal"):
             self.execution_mode = summary["execution_mode"]
+        if isinstance(summary.get("budget_summary"), dict):
+            self.budget_summary = dict(summary["budget_summary"])
 
     def compact_summary(self) -> dict[str, Any]:
         """生成适合喂给 LLM 或 CLI `/state` 查看的精简摘要（零大数组）。"""
@@ -212,6 +219,7 @@ class ResearchRunState(BaseModel):
             "task_steps": list(self.task_steps),
             "enabled_mcps": list(self.enabled_mcps),
             "execution_mode": self.execution_mode,
+            "budget_summary": dict(self.budget_summary) if isinstance(self.budget_summary, dict) else None,
         }
 
 

@@ -18,6 +18,7 @@ from agents import (
 from agents.exceptions import MaxTurnsExceeded
 from agents.items import ToolCallItem, ToolCallOutputItem
 
+from dynopt.budget import get_active_budget_ledger
 from dynopt.context import RunState, emit_live_subagent_event
 from dynopt.guardrails import compute_budget_tool_guardrail
 from dynopt.hitl import HitlPolicy, make_sdk_needs_approval_hook
@@ -122,6 +123,17 @@ def _forward_subagent_stream(stream_ev: Any) -> None:
                 )
         elif isinstance(ev, RawResponsesStreamEvent):
             ev_cls = type(ev.data).__name__
+            ev_type = str(getattr(ev.data, "type", "") or "")
+            if ev_type in ("response.completed", "response.incomplete"):
+                ledger = get_active_budget_ledger()
+                if ledger is not None:
+                    resp_obj = getattr(ev.data, "response", None)
+                    if resp_obj is not None:
+                        ledger.record_usage_from_response(
+                            resp_obj,
+                            is_subagent=True,
+                            agent_name=ag_name,
+                        )
             if "Reasoning" in ev_cls:
                 r_delta = getattr(ev.data, "delta", None)
                 if isinstance(r_delta, str) and r_delta:
@@ -337,6 +349,8 @@ PLAN_MODE_BLOCKED_TOOLS: frozenset[str] = frozenset(
     {
         "edit_workspace_file",
         "run_workspace_command",
+        "start_background_job",
+        "cancel_background_job",
         "run_in_cuda_sandbox",
         "run_python_analysis",
         "delete_indexed_literature",

@@ -2731,5 +2731,7 @@ def test_project_picker_pinning_and_left_drawer_workspace_grouping(tmp_path: Pat
         "dynopt_composer_height",
         "dynopt_left_rail_width",
         "dynopt_right_tree_width",
+        "btnScrollToBottom",
+        "回到最新输出",
     ):
         assert token in bundle_js, f"Missing project-drawer token in bundle: {token}"

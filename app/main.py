@@ -26,6 +26,7 @@ from app.routers import (
     chats,
     commands,
     dashboard,
+    jobs,
     knowledge,
     models,
     openai_compat,
@@ -52,6 +53,9 @@ def create_app(
 
     @asynccontextmanager
     async def _lifespan(fastapi_app: FastAPI):
+        import asyncio
+
+        fastapi_app.state.event_loop = asyncio.get_running_loop()
         mcp_mgr: Optional[ResearchMCPManager] = None
         if enable_mcp and os.environ.get("DYNOPT_DISABLE_MCP", "").strip() != "1":
             try:
@@ -67,6 +71,22 @@ def create_app(
         try:
             yield
         finally:
+            # 退出前终止仍在运行的后台训练任务，立即释放 GPU 显存，不留僵尸进程
+            jm = getattr(fastapi_app.state, "job_manager", None)
+            if jm is not None:
+                try:
+                    jm.shutdown_all()
+                except Exception:
+                    pass
+            wake_tasks = list(getattr(fastapi_app.state, "autonomous_wakeup_tasks", ()) or ())
+            for t in wake_tasks:
+                if not t.done():
+                    t.cancel()
+            if wake_tasks:
+                try:
+                    await asyncio.gather(*wake_tasks, return_exceptions=True)
+                except Exception:
+                    pass
             fastapi_app.state.mcp_servers = []
             if mcp_mgr is not None:
                 try:
@@ -94,12 +114,14 @@ def create_app(
     app.state.options_broker = UserOptionsBroker()
     app.state.custom_runner = custom_runner
     app.state.active_runs = {}
+    app.state.event_loop = None
     app.state.mcp_servers = []
     app.state.mcp_statuses = []
     app.state.terminal_cwds = {}
     app.state.terminal_history = {}
     app.state._team_cache = None
     app.state._kernel_bootstrapped = False
+    jobs.attach_background_job_runtime(app, logs_root=settings.data_dir / "jobs")
 
     def _bootstrap_kernel_once():
         from dynopt.config import get_settings
@@ -167,6 +189,7 @@ def create_app(
     app.include_router(browser.router)
     app.include_router(plugins.router)
     app.include_router(chats.router)
+    app.include_router(jobs.router)
     app.include_router(approvals.router)
     app.include_router(knowledge.router)
     app.include_router(dashboard.router)

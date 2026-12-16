@@ -161,6 +161,29 @@ class AppDatabase:
                     default_permission_mode TEXT NOT NULL DEFAULT 'default',
                     updated_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS background_jobs (
+                    job_id TEXT PRIMARY KEY,
+                    chat_id TEXT NOT NULL DEFAULT '',
+                    user_id TEXT NOT NULL DEFAULT '',
+                    label TEXT NOT NULL,
+                    command TEXT NOT NULL,
+                    cwd TEXT NOT NULL,
+                    log_path TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'running',
+                    pid INTEGER,
+                    exit_code INTEGER,
+                    auto_resume INTEGER NOT NULL DEFAULT 1,
+                    auto_resume_depth INTEGER NOT NULL DEFAULT 0,
+                    max_auto_resume_depth INTEGER NOT NULL DEFAULT 3,
+                    duration_seconds REAL NOT NULL DEFAULT 0.0,
+                    started_at TEXT NOT NULL,
+                    finished_at TEXT,
+                    payload_json TEXT NOT NULL DEFAULT '{}',
+                    updated_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_bg_jobs_chat ON background_jobs(chat_id, started_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_bg_jobs_user ON background_jobs(user_id, started_at DESC);
                 """
             )
             # 零停机平滑迁移：为既有历史库的 workspaces / chats 表补齐新列
@@ -795,3 +818,91 @@ class AppDatabase:
                 if nxt:
                     conn.execute("UPDATE workspaces SET is_active = 1 WHERE workspace_id = ?", (nxt["workspace_id"],))
         return True
+
+    # ---------------- 后台长任务持久化（PyTorch 训练 / 长时间仿真） ----------------
+
+    def upsert_background_job(self, record: dict[str, Any]) -> None:
+        now = _utc_now()
+        payload_str = json.dumps(record, ensure_ascii=False, default=str)
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO background_jobs (
+                    job_id, chat_id, user_id, label, command, cwd, log_path,
+                    status, pid, exit_code, auto_resume, auto_resume_depth,
+                    max_auto_resume_depth, duration_seconds, started_at,
+                    finished_at, payload_json, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(job_id) DO UPDATE SET
+                    status = excluded.status,
+                    pid = excluded.pid,
+                    exit_code = excluded.exit_code,
+                    duration_seconds = excluded.duration_seconds,
+                    finished_at = excluded.finished_at,
+                    payload_json = excluded.payload_json,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    str(record.get("job_id") or ""),
+                    str(record.get("chat_id") or ""),
+                    str(record.get("user_id") or ""),
+                    str(record.get("label") or ""),
+                    str(record.get("command") or ""),
+                    str(record.get("cwd") or ""),
+                    str(record.get("log_path") or ""),
+                    str(record.get("status") or "running"),
+                    record.get("pid"),
+                    record.get("exit_code"),
+                    1 if record.get("auto_resume", True) else 0,
+                    int(record.get("auto_resume_depth") or 0),
+                    int(record.get("max_auto_resume_depth") or 3),
+                    float(record.get("duration_seconds") or 0.0),
+                    str(record.get("started_at") or now),
+                    record.get("finished_at"),
+                    payload_str,
+                    now,
+                ),
+            )
+
+    def list_background_jobs(
+        self,
+        *,
+        user_id: Optional[str] = None,
+        chat_id: Optional[str] = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if user_id is not None:
+            clauses.append("user_id = ?")
+            params.append(user_id)
+        if chat_id is not None:
+            clauses.append("chat_id = ?")
+            params.append(chat_id)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(max(1, int(limit)))
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT payload_json FROM background_jobs {where} ORDER BY started_at DESC LIMIT ?",
+                params,
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            try:
+                out.append(json.loads(r["payload_json"]))
+            except Exception:
+                continue
+        return out
+
+    def get_background_job(self, job_id: str) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT payload_json FROM background_jobs WHERE job_id = ?",
+                (job_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        try:
+            return json.loads(row["payload_json"])
+        except Exception:
+            return None
