@@ -174,3 +174,9 @@ python -B -m pytest
 ```
 
 Windows 桌面端打包详见 [`build_desktop.bat`](build_desktop.bat)，各模块详细使用说明可参考 [`AGENT_GUIDE.md`](AGENT_GUIDE.md)。
+
+---
+
+## 七、参考项目
+
+- **[nature-skills](https://github.com/Yuan1z0825/nature-skills)**：本项目内置的 Nature-Figure 风格科研数据可视化规范、分层按需加载参考体系与出图质量校验脚本参考并致谢自该项目。
