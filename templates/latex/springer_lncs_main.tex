@@ -1,0 +1,38 @@
+\documentclass[runningheads]{llncs}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{hyperref}
+
+\spnewtheorem{assumption}{Assumption}{\bfseries}{\itshape}
+
+\begin{document}
+
+\title{%%TITLE%%}
+\titlerunning{%%SHORT_TITLE%%}
+
+\author{DynOpt-Master Research Group}
+\authorrunning{DynOpt-Master Research Group}
+\institute{Laboratory of Dynamical Optimization and Scientific Machine Learning\\
+\email{research@dynopt-master.org}}
+
+\maketitle
+
+\begin{abstract}
+%%ABSTRACT%%
+\keywords{Optimal Control \and Differential Games \and Physics-Informed Neural Networks \and Dynamical Systems}
+\end{abstract}
+
+\input{sections/01_intro}
+\input{sections/02_problem}
+\input{sections/03_method}
+\input{sections/04_experiments}
+\input{sections/05_discussion}
+\input{sections/06_conclusion}
+
+\bibliographystyle{splncs04}
+\bibliography{refs}
+\end{document}

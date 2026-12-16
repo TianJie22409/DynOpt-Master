@@ -1,0 +1,24 @@
+{
+  "servers": [
+    {
+      "name": "arxiv_research",
+      "transport": "stdio",
+      "enabled": true,
+      "description": "本地 stdio arXiv 科研预印本检索服务（支持关键词、学科分类与 arXiv ID 精确查询）",
+      "command": "${SCIENCE_PYTHON}",
+      "args": ["-B", "-m", "dynopt.mcp_client.arxiv_server"],
+      "cwd": "${PROJECT_ROOT}",
+      "timeout_seconds": 20.0,
+      "cache_tools_list": true
+    },
+    {
+      "name": "lacuna_research",
+      "transport": "streamable_http",
+      "enabled": true,
+      "description": "Lacuna Research (Tiptree Systems) Streamable HTTP 科研知识图谱 MCP（227 万+论文、研究方向、作者与基准结果）",
+      "url": "https://lacuna.tiptreesystems.com/api/mcp",
+      "timeout_seconds": 25.0,
+      "cache_tools_list": true
+    }
+  ]
+}

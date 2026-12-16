@@ -1,0 +1,60 @@
+# Python 编译缓存与打包产物
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# 测试与静态检查缓存
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# 虚拟环境
+.venv/
+venv/
+env/
+
+# 本地敏感配置（保留 .env.example 供外部复现，严禁提交真实 .env）
+.env
+.env.local
+.env.*.local
+
+# 运行时产物、本地数据库与私人文献库（避免污染仓库与泄露个人文件）
+runs/
+data/memory.sqlite*
+data/knowledge.sqlite*
+data/app.sqlite*
+data/traces/
+data/diagrams/
+data/manuscripts/
+data/uploads/
+data/browser_shots/
+data/papers/*
+!data/papers/.gitkeep
+data/_duplicate_papers_backup/
+data/_papers_rename_manifest.json
+# 本地私人杂项、私有详细开发文档与外部插件本地覆写
+README.local.md
+external_plugins.local.json
+招聘要求/
+新建文件夹/
+*.log
+
+# 前端与桌面端依赖缓存及打包产物（保留 static/dist 以便 start.bat 开箱即用）
+frontend/node_modules/
+desktop/node_modules/
+desktop/release/
+*.tsbuildinfo
+!static/dist/
+!static/dist/**
+
+# 编辑器与操作系统临时文件
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

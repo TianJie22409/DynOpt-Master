@@ -1,0 +1,40 @@
+appId: com.dynopt.master.workbench
+productName: DynOpt-Master
+copyright: Copyright © 2026 DynOpt-Master
+
+directories:
+  output: release
+  buildResources: assets
+
+files:
+  - electron/**/*
+  - assets/**/*
+  - package.json
+
+asar: true
+asarUnpack:
+  - assets/**/*
+
+win:
+  icon: assets/icon.ico
+  artifactName: "${productName}-Setup-${version}.${ext}"
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: dir
+      arch:
+        - x64
+  signAndEditExecutable: true
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: DynOpt-Master
+  installerIcon: assets/icon.ico
+  uninstallerIcon: assets/icon.ico
+  installerHeaderIcon: assets/icon.ico
+  deleteAppDataOnUninstall: false

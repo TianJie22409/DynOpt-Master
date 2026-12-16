@@ -1,0 +1,77 @@
+% Official MDPI LaTeX Template (ACS 2027 release)
+% Class: Definitions/mdpi.cls (change `mathematics` to target MDPI journal slug, e.g., symmetry, entropy, aerospace, applsci)
+\documentclass[mathematics,article,submit,moreauthors]{Definitions/mdpi}
+
+% MDPI internal commands - do not modify
+\firstpage{1}
+\makeatletter
+\setcounter{page}{\@firstpage}
+\makeatother
+\MSidnumber{0}
+\pubvolume{1}
+\articlenumber{0}
+\pubyear{2026}
+\copyrightyear{2026}
+\datereceived{}
+\datedecision{ }
+\dateaccepted{}
+\datepublished{}
+
+% Note: Definitions/mdpi.cls already loads amsmath, amssymb, amsthm, graphicx, booktabs,
+% tabularx, lineno, natbib, hyperref, cleveref, subfig, xcolor, geometry, and sets
+% \bibliographystyle{Definitions/mdpi}.
+% Built-in math environments: Theorem, Lemma, Corollary, Proposition, Assumption, Remark, Definition, proof.
+% Lowercase aliases mapped directly to MDPI official environments for cross-venue section portability:
+\let\theorem\Theorem \let\endtheorem\endTheorem
+\let\lemma\Lemma \let\endlemma\endLemma
+\let\corollary\Corollary \let\endcorollary\endCorollary
+\let\proposition\Proposition \let\endproposition\endProposition
+\let\assumption\Assumption \let\endassumption\endAssumption
+\let\remark\Remark \let\endremark\endRemark
+\let\definition\Definition \let\enddefinition\endDefinition
+
+\Title{%%TITLE%%}
+
+\Author{DynOpt-Master Research Group \authormark{1,*}}
+
+\AuthorNames{DynOpt-Master Research Group}
+
+\address{%
+\affiliation{1}{Laboratory of Dynamical Optimization and Scientific Machine Learning; research@dynopt-master.org}}
+
+\corres{Correspondence: research@dynopt-master.org}
+
+\abstract{%%ABSTRACT%%}
+
+\keyword{optimal control; differential games; mean-field games; physics-informed neural networks; numerical verification}
+
+\MSC{49N10; 49L20; 35Q89; 65M70}
+
+\begin{document}
+
+\input{sections/01_intro}
+\input{sections/02_problem}
+\input{sections/03_method}
+\input{sections/04_experiments}
+\input{sections/05_discussion}
+\input{sections/06_conclusion}
+
+\vspace{6pt}
+
+\authorcontributions{Conceptualization, methodology, software, validation, formal analysis, and writing---original draft preparation were completed by the authors. All authors have read and agreed to the published version of the manuscript.}
+
+\funding{This research received no external funding.}
+
+\dataavailability{The benchmark tasks, solver scripts, and verification outputs generated in this study are archived in the project workspace and available upon publication.}
+
+\conflictsofinterest{The authors declare no conflicts of interest.}
+
+\begin{adjustwidth}{-\extralength}{0cm}
+\reftitle{References}
+
+\bibliography{refs}
+
+\PublishersNote{}
+\end{adjustwidth}
+
+\end{document}

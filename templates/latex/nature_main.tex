@@ -1,0 +1,69 @@
+% Official Springer Nature / Nature Portfolio LaTeX Template v3.1 (Dec 2024)
+% Class: sn-jnl.cls with [pdflatex,sn-nature] option (Nature Portfolio style)
+\documentclass[pdflatex,sn-nature]{sn-jnl}
+
+\usepackage{graphicx}
+\usepackage{multirow}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{amsthm}
+\usepackage{mathrsfs}
+\usepackage[title]{appendix}
+\usepackage{xcolor}
+\usepackage{textcomp}
+\usepackage{manyfoot}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{algorithm}
+\usepackage{algorithmicx}
+\usepackage{algpseudocode}
+\usepackage{listings}
+
+\theoremstyle{thmstyleone}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{assumption}{Assumption}
+
+\theoremstyle{thmstyletwo}
+\newtheorem{example}{Example}
+\newtheorem{remark}{Remark}
+
+\theoremstyle{thmstylethree}
+\newtheorem{definition}{Definition}
+
+\raggedbottom
+
+\begin{document}
+
+\title[%%SHORT_TITLE%%]{%%TITLE%%}
+
+\author*[1]{\fnm{DynOpt-Master} \sur{Research Group}}\email{research@dynopt-master.org}
+
+\affil*[1]{\orgdiv{Laboratory of Dynamical Optimization and Scientific Machine Learning}, \orgname{Research Institute}, \orgaddress{\city{Beijing}, \country{China}}}
+
+\abstract{%%ABSTRACT%%}
+
+\keywords{Optimal Control, Scientific Machine Learning, Dynamical Systems, Numerical Verification}
+
+\maketitle
+
+\input{sections/01_intro}
+\input{sections/02_problem}
+\input{sections/03_method}
+\input{sections/04_experiments}
+\input{sections/05_discussion}
+\input{sections/06_conclusion}
+
+\backmatter
+
+\section*{Declarations}
+\begin{itemize}
+\item \textbf{Data availability:} All benchmark tasks, verified numerical outputs, and artifacts are documented in the project repository.
+\item \textbf{Code availability:} Solver implementations and deterministic verification scripts are openly available upon publication.
+\item \textbf{Competing interests:} The authors declare no competing financial or non-financial interests.
+\end{itemize}
+
+\bibliography{refs}
+
+\end{document}

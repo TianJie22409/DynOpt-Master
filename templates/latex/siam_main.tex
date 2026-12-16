@@ -1,0 +1,69 @@
+% Official SIAM Journal Article Template (SICON / SISC / SIAP / SIOPT)
+% Class: siamart.cls + siamplain.bst
+% TeX Live 2025/2026 LaTeX2e kernel + cleveref compatibility hook (preserves unmodified siamart.cls)
+\let\ORIlabel\label
+\let\ORIrefstepcounter\refstepcounter
+\AddToHook{package/hyperref/before}{%
+  \let\label\ORIlabel
+  \let\refstepcounter\ORIrefstepcounter
+}
+\documentclass[review]{siamart}
+
+\usepackage{amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{subcaption}
+\usepackage{amsopn}
+
+% SIAM official theorem declarations (siamart uses ntheorem; do not load amsthm)
+\newsiamthm{assumption}{Assumption}
+\newsiamremark{remark}{Remark}
+
+\newcommand{\TheTitle}{%%TITLE%%}
+\newcommand{\TheShortTitle}{%%SHORT_TITLE%%}
+\newcommand{\TheAuthors}{DynOpt-Master Research Group}
+
+\headers{\TheShortTitle}{\TheAuthors}
+
+\title{\TheTitle}
+
+\author{DynOpt-Master Research Group\thanks{Laboratory of Dynamical Optimization and Scientific Machine Learning (\email{research@dynopt-master.org}).}}
+
+\ifpdf
+\hypersetup{
+  pdftitle={\TheTitle},
+  pdfauthor={\TheAuthors}
+}
+\fi
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+%%ABSTRACT%%
+\end{abstract}
+
+\begin{keywords}
+optimal control, Hamilton--Jacobi--Bellman equation, mean-field games, operator learning
+\end{keywords}
+
+\begin{AMS}
+49N10, 49L20, 35Q89, 65M70
+\end{AMS}
+
+\input{sections/01_intro}
+\input{sections/02_problem}
+\input{sections/03_method}
+\input{sections/04_experiments}
+\input{sections/05_discussion}
+\input{sections/06_conclusion}
+
+\section*{Acknowledgments}
+The authors acknowledge deterministic verification infrastructure supporting this study.
+
+\bibliographystyle{siamplain}
+\bibliography{refs}
+
+\end{document}

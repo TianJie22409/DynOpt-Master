@@ -1,0 +1,53 @@
+% Official JMLR (Journal of Machine Learning Research) LaTeX Template (jmlr2e.sty)
+\documentclass[twoside,11pt]{article}
+
+\usepackage[preprint]{jmlr2e}
+
+% Note: jmlr2e.sty already loads epsfig, amssymb, natbib, graphicx, hyperref,
+% defines theorem/lemma/proposition/corollary/definition/remark/example/proof,
+% and sets \bibliographystyle{plainnat}.
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{subcaption}
+\usepackage{lastpage}
+
+\newtheorem{assumption}{Assumption}
+
+\jmlrheading{1}{2026}{1-\pageref{LastPage}}{1/26}{--}{00-000}{DynOpt-Master Research Group}
+\ShortHeadings{%%SHORT_TITLE%%}{DynOpt-Master Research Group}
+\firstpageno{1}
+
+\begin{document}
+
+\title{%%TITLE%%}
+
+\author{\name DynOpt-Master Research Group \email research@dynopt-master.org \\
+       \addr Laboratory of Dynamical Optimization and Scientific Machine Learning\\
+       Beijing, China}
+
+\editor{Editor Name}
+
+\maketitle
+
+\begin{abstract}%
+%%ABSTRACT%%
+\end{abstract}
+
+\begin{keywords}
+  optimal control, reinforcement learning, scientific machine learning, dynamical systems
+\end{keywords}
+
+\input{sections/01_intro}
+\input{sections/02_problem}
+\input{sections/03_method}
+\input{sections/04_experiments}
+\input{sections/05_discussion}
+\input{sections/06_conclusion}
+
+\acks{This research received no external commercial funding. The authors declare no competing financial or non-financial interests.}
+
+\vskip 0.2in
+\bibliography{refs}
+
+\end{document}

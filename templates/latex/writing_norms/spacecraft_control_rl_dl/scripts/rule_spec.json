@@ -1,0 +1,97 @@
+{
+  "norm_id": "spacecraft_control_rl_dl",
+  "title": "航天器控制与 RL/DL 交叉方向论文写作规范",
+  "abstract": {
+    "min_words": 180,
+    "recommended_min_words": 200,
+    "recommended_max_words": 260,
+    "max_words": 290,
+    "forbid_math": true,
+    "forbid_citations": true,
+    "require_numeric_anchor": true
+  },
+  "required_patterns": [
+    {
+      "id": "intro_roadmap",
+      "severity": "violation",
+      "label": "引言末尾组织段（The remainder of this paper is organized...）",
+      "patterns": [
+        "remainder\\s+of\\s+(?:this|the)\\s+paper\\s+is\\s+organized",
+        "rest\\s+of\\s+(?:this|the)\\s+paper\\s+is\\s+organized",
+        "paper\\s+is\\s+structured\\s+as\\s+follows",
+        "Section\\s+2\\b.*Section\\s+3\\b"
+      ],
+      "fix_hint": "在引言末段补写完整组织段（说明 Section 2 到 Section 5 各自内容）。"
+    },
+    {
+      "id": "framework_figure",
+      "severity": "violation",
+      "label": "方法总框架图与正文引用",
+      "patterns": [
+        "\\\\begin\\{figure\\*?\\}"
+      ],
+      "fix_hint": "在方法章开头加入唯一总方法架构图（双栏用 figure*）并在正文逐块解释。"
+    },
+    {
+      "id": "pseudocode_algorithm",
+      "severity": "violation",
+      "label": "训练/决策伪代码（Algorithm 1）",
+      "patterns": [
+        "\\\\begin\\{algorithm\\*?\\}",
+        "Algorithm\\s+1\\b",
+        "\\\\begin\\{algorithmic\\}"
+      ],
+      "fix_hint": "在方法章末尾补充 Algorithm 1 伪代码，并紧跟实现硬件与优化器细节段。"
+    },
+    {
+      "id": "hyperparameter_table",
+      "severity": "warning",
+      "label": "集中超参数三线表",
+      "patterns": [
+        "hyper[\\-\\s]?parameter",
+        "learning\\s+rate",
+        "batch\\s+size"
+      ],
+      "fix_hint": "将全部网络与 RL 超参汇总进一张 booktabs 三线表，避免散落正文段落。"
+    },
+    {
+      "id": "fairness_statement",
+      "severity": "warning",
+      "label": "基线对比公平性声明",
+      "patterns": [
+        "fair(?:ness)?",
+        "same\\s+(?:environment|initial|budget|cost|solver)",
+        "identical\\s+across"
+      ],
+      "fix_hint": "在实验设置末段显式声明所有基线共享同一环境、初值分布、代价与预算/辅助求解器。"
+    },
+    {
+      "id": "compute_cost_hardware",
+      "severity": "warning",
+      "label": "计算耗时与软硬件配置",
+      "patterns": [
+        "(?:RTX|GPU|CPU|CUDA|RAM|GHz|PyTorch|JAX)",
+        "(?:inference|computation|training)\\s+time"
+      ],
+      "fix_hint": "补充离线训练与在线推理的绝对耗时及具体 CPU/GPU/框架版本清单。"
+    },
+    {
+      "id": "future_work",
+      "severity": "violation",
+      "label": "结论中的具体 Future Work",
+      "patterns": [
+        "future\\s+work",
+        "will\\s+be\\s+extended\\s+to",
+        "future\\s+research",
+        "further\\s+improv"
+      ],
+      "fix_hint": "在结论末段补充 2 到 3 条指向具体工程场景与技术难点的 future work。"
+    }
+  ],
+  "forbidden_placeholders": [
+    "\\[DATA_NEEDED[^\\]]*\\]",
+    "\\[CITATION_NEEDED[^\\]]*\\]",
+    "\\bTODO\\b",
+    "\\bTBD\\b"
+  ]
+}

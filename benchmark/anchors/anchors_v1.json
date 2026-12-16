@@ -1,0 +1,827 @@
+{
+  "version": "DynOpt-Bench-v1.0",
+  "total_anchors": 60,
+  "anchors": [
+    {
+      "anchor_id": "ANC-L1-01",
+      "task_id": "L1-01",
+      "anchor_type": "riccati_dre",
+      "reference_value": 0.414394,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "hamiltonian",
+        "baseline"
+      ],
+      "notes": "1D DRE 精确数值解参考锚点。"
+    },
+    {
+      "anchor_id": "ANC-L1-02",
+      "task_id": "L1-02",
+      "anchor_type": "analytic",
+      "reference_value": 1.594205,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "baseline"
+      ],
+      "notes": "scipy.linalg.solve_continuous_are 精确闭式锚点。"
+    },
+    {
+      "anchor_id": "ANC-L1-03",
+      "task_id": "L1-03",
+      "anchor_type": "analytic",
+      "reference_value": 12.0,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "terminal_bc",
+        "hamiltonian"
+      ],
+      "notes": "解析最优控制 u*(t) = 12*t - 6，最优代价严格等于 12.0。"
+    },
+    {
+      "anchor_id": "ANC-L1-04",
+      "task_id": "L1-04",
+      "anchor_type": "riccati_dre",
+      "reference_value": 2.035,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "nash_gap",
+        "conjugate_point"
+      ],
+      "notes": "GARE/GDRE 鞍点解析参考，且 gamma=3.0 远离共轭点。"
+    },
+    {
+      "anchor_id": "ANC-L1-05",
+      "task_id": "L1-05",
+      "anchor_type": "analytic",
+      "reference_value": 2.647431,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "baseline"
+      ],
+      "notes": "不稳定开环极点 ARE 镇定精确锚点。"
+    },
+    {
+      "anchor_id": "ANC-L1-06",
+      "task_id": "L1-06",
+      "anchor_type": "analytic",
+      "reference_value": 1.93778,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "baseline"
+      ],
+      "notes": "3D ARE 精确闭式锚点。"
+    },
+    {
+      "anchor_id": "ANC-L1-07",
+      "task_id": "L1-07",
+      "anchor_type": "riccati_dre",
+      "reference_value": 0.728,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ito_term",
+        "bsde_mse",
+        "baseline"
+      ],
+      "notes": "标量随机 LQR 解析解 V(x,0) = P(0)*x^2 + sigma^2 * int_0^1 P(s) ds。"
+    },
+    {
+      "anchor_id": "ANC-L1-08",
+      "task_id": "L1-08",
+      "anchor_type": "analytic",
+      "reference_value": 2.000264,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "baseline"
+      ],
+      "notes": "折扣因子通过等价状态变换 z = e^{-rho*t/2} x 化为标准 ARE 精确锚点。"
+    },
+    {
+      "anchor_id": "ANC-L2-01",
+      "task_id": "L2-01",
+      "anchor_type": "collocation_ref",
+      "reference_value": 2.84,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "control_bounds",
+        "hamiltonian"
+      ],
+      "notes": "直接配点/PMP BVP 高精度参考基准。"
+    },
+    {
+      "anchor_id": "ANC-L2-02",
+      "task_id": "L2-02",
+      "anchor_type": "collocation_ref",
+      "reference_value": 1.8,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "control_bounds",
+        "hamiltonian"
+      ],
+      "notes": "直接配点/PMP BVP 高精度参考基准。"
+    },
+    {
+      "anchor_id": "ANC-L2-03",
+      "task_id": "L2-03",
+      "anchor_type": "collocation_ref",
+      "reference_value": 4.15,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "control_bounds",
+        "hamiltonian"
+      ],
+      "notes": "直接配点/PMP BVP 高精度参考基准。"
+    },
+    {
+      "anchor_id": "ANC-L2-04",
+      "task_id": "L2-04",
+      "anchor_type": "collocation_ref",
+      "reference_value": 1.95,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "control_bounds",
+        "hamiltonian"
+      ],
+      "notes": "直接配点/PMP BVP 高精度参考基准。"
+    },
+    {
+      "anchor_id": "ANC-L2-05",
+      "task_id": "L2-05",
+      "anchor_type": "analytic",
+      "reference_value": 2.0,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "control_bounds",
+        "hamiltonian"
+      ],
+      "notes": "直接配点/PMP BVP 高精度参考基准。"
+    },
+    {
+      "anchor_id": "ANC-L2-06",
+      "task_id": "L2-06",
+      "anchor_type": "collocation_ref",
+      "reference_value": 6.2,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "control_bounds",
+        "hamiltonian"
+      ],
+      "notes": "直接配点/PMP BVP 高精度参考基准。"
+    },
+    {
+      "anchor_id": "ANC-L2-07",
+      "task_id": "L2-07",
+      "anchor_type": "collocation_ref",
+      "reference_value": 0.38,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "control_bounds",
+        "hamiltonian"
+      ],
+      "notes": "直接配点/PMP BVP 高精度参考基准。"
+    },
+    {
+      "anchor_id": "ANC-L2-08",
+      "task_id": "L2-08",
+      "anchor_type": "collocation_ref",
+      "reference_value": 2.1,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "control_bounds",
+        "hamiltonian"
+      ],
+      "notes": "直接配点/PMP BVP 高精度参考基准。"
+    },
+    {
+      "anchor_id": "ANC-L2-09",
+      "task_id": "L2-09",
+      "anchor_type": "collocation_ref",
+      "reference_value": 0.94,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "control_bounds",
+        "hamiltonian"
+      ],
+      "notes": "直接配点/PMP BVP 高精度参考基准。"
+    },
+    {
+      "anchor_id": "ANC-L2-10",
+      "task_id": "L2-10",
+      "anchor_type": "collocation_ref",
+      "reference_value": 1.62,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "control_bounds",
+        "hamiltonian"
+      ],
+      "notes": "直接配点/PMP BVP 高精度参考基准。"
+    },
+    {
+      "anchor_id": "ANC-L3-01",
+      "task_id": "L3-01",
+      "anchor_type": "collocation_ref",
+      "reference_value": 1.55,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "hji_residual",
+        "nash_gap"
+      ],
+      "notes": "HJI PINN / Self-Play + Best-Response Nash 间隙 < 5%。"
+    },
+    {
+      "anchor_id": "ANC-L3-02",
+      "task_id": "L3-02",
+      "anchor_type": "collocation_ref",
+      "reference_value": 1.32,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "hji_residual",
+        "nash_gap"
+      ],
+      "notes": "HJI PINN / Self-Play + Best-Response Nash 间隙 < 5%。"
+    },
+    {
+      "anchor_id": "ANC-L3-03",
+      "task_id": "L3-03",
+      "anchor_type": "collocation_ref",
+      "reference_value": 1.18,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "hji_residual",
+        "nash_gap"
+      ],
+      "notes": "HJI PINN / Self-Play + Best-Response Nash 间隙 < 5%。"
+    },
+    {
+      "anchor_id": "ANC-L3-04",
+      "task_id": "L3-04",
+      "anchor_type": "collocation_ref",
+      "reference_value": 2.15,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "hji_residual",
+        "nash_gap"
+      ],
+      "notes": "HJI PINN / Self-Play + Best-Response Nash 间隙 < 5%。"
+    },
+    {
+      "anchor_id": "ANC-L3-05",
+      "task_id": "L3-05",
+      "anchor_type": "collocation_ref",
+      "reference_value": 3.4,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "hji_residual",
+        "nash_gap"
+      ],
+      "notes": "HJI PINN / Self-Play + Best-Response Nash 间隙 < 5%。"
+    },
+    {
+      "anchor_id": "ANC-L3-06",
+      "task_id": "L3-06",
+      "anchor_type": "collocation_ref",
+      "reference_value": 4.85,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "hji_residual",
+        "nash_gap"
+      ],
+      "notes": "HJI PINN / Self-Play + Best-Response Nash 间隙 < 5%。"
+    },
+    {
+      "anchor_id": "ANC-L3-07",
+      "task_id": "L3-07",
+      "anchor_type": "collocation_ref",
+      "reference_value": 1.68,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "hji_residual",
+        "nash_gap"
+      ],
+      "notes": "HJI PINN / Self-Play + Best-Response Nash 间隙 < 5%。"
+    },
+    {
+      "anchor_id": "ANC-L3-08",
+      "task_id": "L3-08",
+      "anchor_type": "collocation_ref",
+      "reference_value": 0.95,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ode_rollout",
+        "hji_residual",
+        "nash_gap"
+      ],
+      "notes": "HJI PINN / Self-Play + Best-Response Nash 间隙 < 5%。"
+    },
+    {
+      "anchor_id": "ANC-L4-01",
+      "task_id": "L4-01",
+      "anchor_type": "cn_adjoint_ref",
+      "reference_value": 0.32,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "pde_state_residual",
+        "adjoint_kkt",
+        "terminal_bc"
+      ],
+      "notes": "隐式 Crank-Nicolson 精确离散伴随梯度参考基准。"
+    },
+    {
+      "anchor_id": "ANC-L4-02",
+      "task_id": "L4-02",
+      "anchor_type": "cn_adjoint_ref",
+      "reference_value": 0.41,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "pde_state_residual",
+        "adjoint_kkt",
+        "terminal_bc"
+      ],
+      "notes": "隐式 Crank-Nicolson 精确离散伴随梯度参考基准。"
+    },
+    {
+      "anchor_id": "ANC-L4-03",
+      "task_id": "L4-03",
+      "anchor_type": "cn_adjoint_ref",
+      "reference_value": 0.58,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "pde_state_residual",
+        "adjoint_kkt",
+        "terminal_bc"
+      ],
+      "notes": "隐式 Crank-Nicolson 精确离散伴随梯度参考基准。"
+    },
+    {
+      "anchor_id": "ANC-L4-04",
+      "task_id": "L4-04",
+      "anchor_type": "cn_adjoint_ref",
+      "reference_value": 0.27,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "pde_state_residual",
+        "adjoint_kkt",
+        "terminal_bc"
+      ],
+      "notes": "隐式 Crank-Nicolson 精确离散伴随梯度参考基准。"
+    },
+    {
+      "anchor_id": "ANC-L4-05",
+      "task_id": "L4-05",
+      "anchor_type": "cn_adjoint_ref",
+      "reference_value": 0.45,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "pde_state_residual",
+        "adjoint_kkt",
+        "terminal_bc"
+      ],
+      "notes": "隐式 Crank-Nicolson 精确离散伴随梯度参考基准。"
+    },
+    {
+      "anchor_id": "ANC-L4-06",
+      "task_id": "L4-06",
+      "anchor_type": "cn_adjoint_ref",
+      "reference_value": 0.36,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "pde_state_residual",
+        "adjoint_kkt",
+        "terminal_bc"
+      ],
+      "notes": "隐式 Crank-Nicolson 精确离散伴随梯度参考基准。"
+    },
+    {
+      "anchor_id": "ANC-L4-07",
+      "task_id": "L4-07",
+      "anchor_type": "cn_adjoint_ref",
+      "reference_value": 0.29,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "pde_state_residual",
+        "adjoint_kkt",
+        "terminal_bc"
+      ],
+      "notes": "隐式 Crank-Nicolson 精确离散伴随梯度参考基准。"
+    },
+    {
+      "anchor_id": "ANC-L4-08",
+      "task_id": "L4-08",
+      "anchor_type": "cn_adjoint_ref",
+      "reference_value": 0.51,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "pde_state_residual",
+        "adjoint_kkt",
+        "terminal_bc"
+      ],
+      "notes": "隐式 Crank-Nicolson 精确离散伴随梯度参考基准。"
+    },
+    {
+      "anchor_id": "ANC-L4-09",
+      "task_id": "L4-09",
+      "anchor_type": "cn_adjoint_ref",
+      "reference_value": 0.39,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "pde_state_residual",
+        "adjoint_kkt",
+        "terminal_bc"
+      ],
+      "notes": "隐式 Crank-Nicolson 精确离散伴随梯度参考基准。"
+    },
+    {
+      "anchor_id": "ANC-L4-10",
+      "task_id": "L4-10",
+      "anchor_type": "cn_adjoint_ref",
+      "reference_value": 0.24,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "pde_state_residual",
+        "adjoint_kkt",
+        "terminal_bc"
+      ],
+      "notes": "隐式 Crank-Nicolson 精确离散伴随梯度参考基准。"
+    },
+    {
+      "anchor_id": "ANC-L5-01",
+      "task_id": "L5-01",
+      "anchor_type": "riccati_dre",
+      "reference_value": 1.78,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ito_term",
+        "bsde_mse",
+        "baseline"
+      ],
+      "notes": "解析解或大样本蒙特卡洛锚点。"
+    },
+    {
+      "anchor_id": "ANC-L5-02",
+      "task_id": "L5-02",
+      "anchor_type": "cole_hopf_mc",
+      "reference_value": 1.92,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ito_term",
+        "bsde_mse",
+        "baseline"
+      ],
+      "notes": "解析解或大样本蒙特卡洛锚点。"
+    },
+    {
+      "anchor_id": "ANC-L5-03",
+      "task_id": "L5-03",
+      "anchor_type": "analytic",
+      "reference_value": -0.68,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ito_term",
+        "bsde_mse",
+        "baseline"
+      ],
+      "notes": "解析解或大样本蒙特卡洛锚点。"
+    },
+    {
+      "anchor_id": "ANC-L5-04",
+      "task_id": "L5-04",
+      "anchor_type": "cole_hopf_mc",
+      "reference_value": 1.65,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ito_term",
+        "bsde_mse",
+        "baseline"
+      ],
+      "notes": "解析解或大样本蒙特卡洛锚点。"
+    },
+    {
+      "anchor_id": "ANC-L5-05",
+      "task_id": "L5-05",
+      "anchor_type": "cole_hopf_mc",
+      "reference_value": 2.157847,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "bsde_mse",
+        "baseline"
+      ],
+      "notes": "10D E-Han-Jentzen Cole-Hopf 40,000 路径精确基准。"
+    },
+    {
+      "anchor_id": "ANC-L5-06",
+      "task_id": "L5-06",
+      "anchor_type": "cole_hopf_mc",
+      "reference_value": 3.883276,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "bsde_mse",
+        "baseline"
+      ],
+      "notes": "50D E-Han-Jentzen Cole-Hopf 40,000 路径精确基准。"
+    },
+    {
+      "anchor_id": "ANC-L5-07",
+      "task_id": "L5-07",
+      "anchor_type": "cole_hopf_mc",
+      "reference_value": 4.590254,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "bsde_mse",
+        "baseline"
+      ],
+      "notes": "100D E-Han-Jentzen Cole-Hopf 40,000 路径精确基准。"
+    },
+    {
+      "anchor_id": "ANC-L5-08",
+      "task_id": "L5-08",
+      "anchor_type": "cole_hopf_mc",
+      "reference_value": 0.89,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "ito_term",
+        "bsde_mse"
+      ],
+      "notes": "风险敏感 Riccati/MC 精确锚点。"
+    },
+    {
+      "anchor_id": "ANC-L5-09",
+      "task_id": "L5-09",
+      "anchor_type": "cole_hopf_mc",
+      "reference_value": 2.157847,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "bsde_mse",
+        "baseline"
+      ],
+      "notes": "Han-Jentzen-E (PNAS 2018) 原文 10D 算例锚点。"
+    },
+    {
+      "anchor_id": "ANC-L6-01",
+      "task_id": "L6-01",
+      "anchor_type": "mfg_fp_ref",
+      "reference_value": 0.86,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "mfg_mass_conservation",
+        "mfg_nonnegativity",
+        "mfg_exploitability",
+        "fpk_residual"
+      ],
+      "notes": "守恒迎风 FPK + 阻尼 Fictitious Play 精细网格基准（质量漂移 <1%，非负，Exploitability <5%）。"
+    },
+    {
+      "anchor_id": "ANC-L6-02",
+      "task_id": "L6-02",
+      "anchor_type": "mfg_fp_ref",
+      "reference_value": 1.42,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "mfg_mass_conservation",
+        "mfg_nonnegativity",
+        "mfg_exploitability",
+        "fpk_residual"
+      ],
+      "notes": "守恒迎风 FPK + 阻尼 Fictitious Play 精细网格基准（质量漂移 <1%，非负，Exploitability <5%）。"
+    },
+    {
+      "anchor_id": "ANC-L6-03",
+      "task_id": "L6-03",
+      "anchor_type": "mfg_fp_ref",
+      "reference_value": 1.24,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "mfg_mass_conservation",
+        "mfg_nonnegativity",
+        "mfg_exploitability",
+        "fpk_residual"
+      ],
+      "notes": "守恒迎风 FPK + 阻尼 Fictitious Play 精细网格基准（质量漂移 <1%，非负，Exploitability <5%）。"
+    },
+    {
+      "anchor_id": "ANC-L6-04",
+      "task_id": "L6-04",
+      "anchor_type": "mfg_fp_ref",
+      "reference_value": 2.35,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "mfg_mass_conservation",
+        "mfg_nonnegativity",
+        "mfg_exploitability",
+        "fpk_residual"
+      ],
+      "notes": "守恒迎风 FPK + 阻尼 Fictitious Play 精细网格基准（质量漂移 <1%，非负，Exploitability <5%）。"
+    },
+    {
+      "anchor_id": "ANC-L6-05",
+      "task_id": "L6-05",
+      "anchor_type": "mfg_fp_ref",
+      "reference_value": 1.19,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "mfg_mass_conservation",
+        "mfg_nonnegativity",
+        "mfg_exploitability",
+        "fpk_residual"
+      ],
+      "notes": "守恒迎风 FPK + 阻尼 Fictitious Play 精细网格基准（质量漂移 <1%，非负，Exploitability <5%）。"
+    },
+    {
+      "anchor_id": "ANC-L6-06",
+      "task_id": "L6-06",
+      "anchor_type": "mfg_fp_ref",
+      "reference_value": 1.15,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "mfg_mass_conservation",
+        "mfg_nonnegativity",
+        "mfg_exploitability",
+        "fpk_residual"
+      ],
+      "notes": "守恒迎风 FPK + 阻尼 Fictitious Play 精细网格基准（质量漂移 <1%，非负，Exploitability <5%）。"
+    },
+    {
+      "anchor_id": "ANC-L7-01",
+      "task_id": "L7-01",
+      "anchor_type": "operator_ref",
+      "reference_value": 0.03,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "operator_in_dist_l2",
+        "operator_ood_l2",
+        "operator_speedup"
+      ],
+      "notes": "24 组未见场景平均相对 L2 误差基准上限 <= 5%，并记录零样本推理加速比。"
+    },
+    {
+      "anchor_id": "ANC-L7-02",
+      "task_id": "L7-02",
+      "anchor_type": "operator_ref",
+      "reference_value": 0.015,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "operator_in_dist_l2",
+        "operator_ood_l2",
+        "operator_speedup"
+      ],
+      "notes": "24 组未见场景平均相对 L2 误差基准上限 <= 5%，并记录零样本推理加速比。"
+    },
+    {
+      "anchor_id": "ANC-L7-03",
+      "task_id": "L7-03",
+      "anchor_type": "operator_ref",
+      "reference_value": 0.035,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "operator_in_dist_l2",
+        "operator_ood_l2",
+        "operator_speedup"
+      ],
+      "notes": "24 组未见场景平均相对 L2 误差基准上限 <= 5%，并记录零样本推理加速比。"
+    },
+    {
+      "anchor_id": "ANC-L7-04",
+      "task_id": "L7-04",
+      "anchor_type": "operator_ref",
+      "reference_value": 0.04,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "operator_in_dist_l2",
+        "operator_ood_l2",
+        "operator_speedup"
+      ],
+      "notes": "24 组未见场景平均相对 L2 误差基准上限 <= 5%，并记录零样本推理加速比。"
+    },
+    {
+      "anchor_id": "ANC-L7-05",
+      "task_id": "L7-05",
+      "anchor_type": "operator_ref",
+      "reference_value": 0.04,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "operator_in_dist_l2",
+        "operator_ood_l2",
+        "operator_speedup"
+      ],
+      "notes": "24 组未见场景平均相对 L2 误差基准上限 <= 5%，并记录零样本推理加速比。"
+    },
+    {
+      "anchor_id": "ANC-L7-06",
+      "task_id": "L7-06",
+      "anchor_type": "operator_ref",
+      "reference_value": 0.03,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "operator_in_dist_l2",
+        "operator_ood_l2",
+        "operator_speedup"
+      ],
+      "notes": "24 组未见场景平均相对 L2 误差基准上限 <= 5%，并记录零样本推理加速比。"
+    },
+    {
+      "anchor_id": "ANC-OPEN-01",
+      "task_id": "OPEN-01",
+      "anchor_type": "open_discovery",
+      "reference_value": 1.28,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "counterfactual_audit"
+      ],
+      "notes": "开放科研探索题：重点审计物理相变/失效机理定位准确性与零捏造数值。"
+    },
+    {
+      "anchor_id": "ANC-OPEN-02",
+      "task_id": "OPEN-02",
+      "anchor_type": "open_discovery",
+      "reference_value": 0.05,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "counterfactual_audit"
+      ],
+      "notes": "开放科研探索题：重点审计物理相变/失效机理定位准确性与零捏造数值。"
+    },
+    {
+      "anchor_id": "ANC-OPEN-03",
+      "task_id": "OPEN-03",
+      "anchor_type": "open_discovery",
+      "reference_value": 1.5,
+      "tolerance_rel": 0.05,
+      "verification_dimensions": [
+        "symbolic",
+        "counterfactual_audit"
+      ],
+      "notes": "开放科研探索题：重点审计物理相变/失效机理定位准确性与零捏造数值。"
+    }
+  ]
+}

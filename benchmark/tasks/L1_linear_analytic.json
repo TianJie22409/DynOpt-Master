@@ -1,0 +1,487 @@
+[
+  {
+    "task_id": "L1-01",
+    "level": "L1",
+    "domain": "基础线性与解析锚点",
+    "difficulty": 1,
+    "prompt_zh": "求解 1D 有限时域 LQR：dx/dt = -x + u，代价 J = int_0^2 (x^2 + u^2) dt + x(2)^2，初值 x(0) = 1.0。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "lqr_riccati",
+    "anchor_id": "ANC-L1-01",
+    "problem_spec": {
+      "problem_id": "L1-01",
+      "title": "1D Finite-Horizon LQR",
+      "problem_type": "optimal_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        2.0
+      ],
+      "state_vars": [
+        "x1"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {},
+      "dynamics_exprs": [
+        "-x1 + u"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "x1**2 + u**2",
+      "terminal_cost_expr": "x1**2",
+      "initial_state": [
+        1.0
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": true,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "LQR",
+      "DRE",
+      "finite_horizon"
+    ]
+  },
+  {
+    "task_id": "L1-02",
+    "level": "L1",
+    "domain": "基础线性与解析锚点",
+    "difficulty": 1,
+    "prompt_zh": "求解 2D 阻尼谐振子无穷时域 LQR：dx1/dt = x2, dx2/dt = -x1 - 0.4*x2 + u，J = int_0^inf (x1^2 + x2^2 + u^2) dt，x(0) = [1, 0]。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "lqr_riccati",
+    "anchor_id": "ANC-L1-02",
+    "problem_spec": {
+      "problem_id": "L1-02",
+      "title": "2D Damped Harmonic Oscillator Infinite-Horizon LQR",
+      "problem_type": "optimal_control",
+      "horizon_type": "infinite",
+      "time_span": null,
+      "state_vars": [
+        "x1",
+        "x2"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {},
+      "dynamics_exprs": [
+        "x2",
+        "-x1 - 0.4*x2 + u"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "x1**2 + x2**2 + u**2",
+      "terminal_cost_expr": "0",
+      "initial_state": [
+        1.0,
+        0.0
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": true,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "LQR",
+      "ARE",
+      "infinite_horizon"
+    ]
+  },
+  {
+    "task_id": "L1-03",
+    "level": "L1",
+    "domain": "基础线性与解析锚点",
+    "difficulty": 1,
+    "prompt_zh": "求解双积分器最小能量控制：dx1/dt = x2, dx2/dt = u，t in [0, 1]，x(0) = [1, 0]，固定终端 x(1) = [0, 0]，极小化 J = int_0^1 u^2 dt。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "lqr_riccati",
+    "anchor_id": "ANC-L1-03",
+    "problem_spec": {
+      "problem_id": "L1-03",
+      "title": "Double Integrator Minimum-Energy Control",
+      "problem_type": "optimal_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "x1",
+        "x2"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {},
+      "dynamics_exprs": [
+        "x2",
+        "u"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "u**2",
+      "terminal_cost_expr": "0",
+      "initial_state": [
+        1.0,
+        0.0
+      ],
+      "terminal_state_constraints": {
+        "x1": 0.0,
+        "x2": 0.0
+      },
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": true,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "minimum_energy",
+      "fixed_terminal",
+      "analytic"
+    ]
+  },
+  {
+    "task_id": "L1-04",
+    "level": "L1",
+    "domain": "基础线性与解析锚点",
+    "difficulty": 2,
+    "prompt_zh": "求解 2D LQ 零和微分博弈（H_inf）：dx1/dt = x2, dx2/dt = -x1 + u + d，J = int_0^2 (x1^2 + x2^2 + u^2 - 9*d^2) dt + x1(2)^2 + x2(2)^2，x(0) = [1, 0]。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "lqr_riccati",
+    "anchor_id": "ANC-L1-04",
+    "problem_spec": {
+      "problem_id": "L1-04",
+      "title": "2D Linear-Quadratic Zero-Sum H-infinity Game",
+      "problem_type": "zero_sum_game",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        2.0
+      ],
+      "state_vars": [
+        "x1",
+        "x2"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [
+        "d"
+      ],
+      "parameters": {
+        "gamma": 3.0
+      },
+      "dynamics_exprs": [
+        "x2",
+        "-x1 + u + d"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "x1**2 + x2**2 + u**2 - gamma**2 * d**2",
+      "terminal_cost_expr": "x1**2 + x2**2",
+      "initial_state": [
+        1.0,
+        0.0
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": true,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "H_infinity",
+      "zero_sum_game",
+      "Isaacs"
+    ]
+  },
+  {
+    "task_id": "L1-05",
+    "level": "L1",
+    "domain": "基础线性与解析锚点",
+    "difficulty": 1,
+    "prompt_zh": "求解线性化倒立摆稳态镇定控制：dtheta/dt = omega, domega/dt = 9.81*theta + u，J = int_0^inf (10*theta^2 + omega^2 + u^2) dt，初值 [0.2, 0]。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "lqr_riccati",
+    "anchor_id": "ANC-L1-05",
+    "problem_spec": {
+      "problem_id": "L1-05",
+      "title": "Linearized Inverted Pendulum Stabilization LQR",
+      "problem_type": "optimal_control",
+      "horizon_type": "infinite",
+      "time_span": null,
+      "state_vars": [
+        "x1",
+        "x2"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {},
+      "dynamics_exprs": [
+        "x2",
+        "9.81*x1 + u"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "10*x1**2 + x2**2 + u**2",
+      "terminal_cost_expr": "0",
+      "initial_state": [
+        0.2,
+        0.0
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": true,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "inverted_pendulum",
+      "ARE",
+      "stabilization"
+    ]
+  },
+  {
+    "task_id": "L1-06",
+    "level": "L1",
+    "domain": "基础线性与解析锚点",
+    "difficulty": 2,
+    "prompt_zh": "求解 3D 串联动力学追踪 LQR：dx1/dt = x2, dx2/dt = x3, dx3/dt = -x1 - 2*x2 - 2*x3 + u，J = int_0^inf (2*x1^2 + x2^2 + 0.5*x3^2 + u^2) dt，x(0) = [1, -0.5, 0.2]。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "lqr_riccati",
+    "anchor_id": "ANC-L1-06",
+    "problem_spec": {
+      "problem_id": "L1-06",
+      "title": "3D State-Tracking LQR",
+      "problem_type": "optimal_control",
+      "horizon_type": "infinite",
+      "time_span": null,
+      "state_vars": [
+        "x1",
+        "x2",
+        "x3"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {},
+      "dynamics_exprs": [
+        "x2",
+        "x3",
+        "-x1 - 2*x2 - 2*x3 + u"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "2*x1**2 + x2**2 + 0.5*x3**2 + u**2",
+      "terminal_cost_expr": "0",
+      "initial_state": [
+        1.0,
+        -0.5,
+        0.2
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": true,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "3D",
+      "LQR",
+      "ARE"
+    ]
+  },
+  {
+    "task_id": "L1-07",
+    "level": "L1",
+    "domain": "基础线性与解析锚点",
+    "difficulty": 2,
+    "prompt_zh": "求解 1D 随机 LQG 调节器：dx = (-0.5*x + u)dt + 0.4*dW，J = E[int_0^1 (x^2 + u^2) dt + x(1)^2]，x(0)=1.0，验证 Itô 1/2 修正项对初值成本的贡献。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "pinn_stochastic_hjb",
+    "anchor_id": "ANC-L1-07",
+    "problem_spec": {
+      "problem_id": "L1-07",
+      "title": "Scalar Stochastic LQG Regulator",
+      "problem_type": "stochastic_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "x1"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "sigma": 0.4
+      },
+      "dynamics_exprs": [
+        "-0.5*x1 + u"
+      ],
+      "diffusion_exprs": [
+        "sigma"
+      ],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "x1**2 + u**2",
+      "terminal_cost_expr": "x1**2",
+      "initial_state": [
+        1.0
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": true,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "LQG",
+      "stochastic_LQR",
+      "Ito"
+    ]
+  },
+  {
+    "task_id": "L1-08",
+    "level": "L1",
+    "domain": "基础线性与解析锚点",
+    "difficulty": 2,
+    "prompt_zh": "求解带指数折扣因子 rho=0.2 的 2D 无穷时域 LQR：dx1/dt = x2, dx2/dt = -x1 - 0.2*x2 + u，极小化 J = int_0^inf e^{-0.2t}(x1^2 + x2^2 + u^2)dt，x(0)=[1, 0.5]。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "lqr_riccati",
+    "anchor_id": "ANC-L1-08",
+    "problem_spec": {
+      "problem_id": "L1-08",
+      "title": "Discounted Infinite-Horizon 2D LQR",
+      "problem_type": "optimal_control",
+      "horizon_type": "infinite",
+      "time_span": null,
+      "state_vars": [
+        "x1",
+        "x2"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "rho": 0.2
+      },
+      "dynamics_exprs": [
+        "x2 - 0.1*x1",
+        "-x1 - 0.3*x2 + u"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "x1**2 + x2**2 + u**2",
+      "terminal_cost_expr": "0",
+      "initial_state": [
+        1.0,
+        0.5
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": true,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "discounted_LQR",
+      "ARE"
+    ]
+  }
+]

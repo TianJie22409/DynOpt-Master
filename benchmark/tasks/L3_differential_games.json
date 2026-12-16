@@ -1,0 +1,634 @@
+[
+  {
+    "task_id": "L3-01",
+    "level": "L3",
+    "domain": "双人微分博弈与论文复现",
+    "difficulty": 3,
+    "prompt_zh": "求解双人零和微分博弈 2D Nonlinear H-infinity Disturbance Attenuation Game：控制 u=['u'] 极小化、干扰 d=['d'] 极大化代价 L=x1**2 + x2**2 + u**2 - 9*d**2，终端代价 Phi=x1**2 + x2**2，并校验 Isaacs 条件与归一化 Nash 间隙。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "pinn_hjb_hji",
+    "anchor_id": "ANC-L3-01",
+    "problem_spec": {
+      "problem_id": "L3-01",
+      "title": "2D Nonlinear H-infinity Disturbance Attenuation Game",
+      "problem_type": "zero_sum_game",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        2.0
+      ],
+      "state_vars": [
+        "x1",
+        "x2"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [
+        "d"
+      ],
+      "parameters": {},
+      "dynamics_exprs": [
+        "x2",
+        "-sin(x1) - 0.3*x2 + u + d"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "x1**2 + x2**2 + u**2 - 9*d**2",
+      "terminal_cost_expr": "x1**2 + x2**2",
+      "initial_state": [
+        0.8,
+        0.0
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "HJI",
+      "nonlinear_H_inf"
+    ]
+  },
+  {
+    "task_id": "L3-02",
+    "level": "L3",
+    "domain": "双人微分博弈与论文复现",
+    "difficulty": 3,
+    "prompt_zh": "求解双人零和微分博弈 Planar Relative-Coordinate Pursuit-Evasion Game：控制 u=['u1', 'u2'] 极小化、干扰 d=['d1', 'd2'] 极大化代价 L=0.2*(u1**2 + u2**2) - 0.4*(d1**2 + d2**2)，终端代价 Phi=x1**2 + x2**2，并校验 Isaacs 条件与归一化 Nash 间隙。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "pinn_hjb_hji",
+    "anchor_id": "ANC-L3-02",
+    "problem_spec": {
+      "problem_id": "L3-02",
+      "title": "Planar Relative-Coordinate Pursuit-Evasion Game",
+      "problem_type": "zero_sum_game",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        2.0
+      ],
+      "state_vars": [
+        "x1",
+        "x2"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u1",
+        "u2"
+      ],
+      "disturbance_vars": [
+        "d1",
+        "d2"
+      ],
+      "parameters": {},
+      "dynamics_exprs": [
+        "u1 - d1",
+        "u2 - d2"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "0.2*(u1**2 + u2**2) - 0.4*(d1**2 + d2**2)",
+      "terminal_cost_expr": "x1**2 + x2**2",
+      "initial_state": [
+        2.0,
+        1.0
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u1",
+          "lower": -2.0,
+          "upper": 2.0
+        },
+        {
+          "var_name": "u2",
+          "lower": -2.0,
+          "upper": 2.0
+        }
+      ],
+      "disturbance_bounds": [
+        {
+          "var_name": "d1",
+          "lower": -1.2,
+          "upper": 1.2
+        },
+        {
+          "var_name": "d2",
+          "lower": -1.2,
+          "upper": 1.2
+        }
+      ],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "pursuit_evasion",
+      "Isaacs"
+    ]
+  },
+  {
+    "task_id": "L3-03",
+    "level": "L3",
+    "domain": "双人微分博弈与论文复现",
+    "difficulty": 4,
+    "prompt_zh": "求解双人零和微分博弈 Simplified Homicidal Chauffeur Pursuit-Evasion Game：控制 u=['u'] 极小化、干扰 d=['d1', 'd2'] 极大化代价 L=0.1*u**2 - 0.3*(d1**2 + d2**2)，终端代价 Phi=x1**2 + x2**2，并校验 Isaacs 条件与归一化 Nash 间隙。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "pinn_hjb_hji",
+    "anchor_id": "ANC-L3-03",
+    "problem_spec": {
+      "problem_id": "L3-03",
+      "title": "Simplified Homicidal Chauffeur Pursuit-Evasion Game",
+      "problem_type": "zero_sum_game",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        2.5
+      ],
+      "state_vars": [
+        "x1",
+        "x2",
+        "x3"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [
+        "d1",
+        "d2"
+      ],
+      "parameters": {},
+      "dynamics_exprs": [
+        "-x2*u + d1",
+        "x1*u - 1.0 + d2",
+        "u"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "0.1*u**2 - 0.3*(d1**2 + d2**2)",
+      "terminal_cost_expr": "x1**2 + x2**2",
+      "initial_state": [
+        1.5,
+        1.5,
+        0.0
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u",
+          "lower": -1.5,
+          "upper": 1.5
+        }
+      ],
+      "disturbance_bounds": [
+        {
+          "var_name": "d1",
+          "lower": -0.6,
+          "upper": 0.6
+        },
+        {
+          "var_name": "d2",
+          "lower": -0.6,
+          "upper": 0.6
+        }
+      ],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "homicidal_chauffeur",
+      "non_smooth_HJI"
+    ]
+  },
+  {
+    "task_id": "L3-04",
+    "level": "L3",
+    "domain": "双人微分博弈与论文复现",
+    "difficulty": 3,
+    "prompt_zh": "求解双人零和微分博弈 Bilateral Input-Saturated Zero-Sum Differential Game：控制 u=['u'] 极小化、干扰 d=['d'] 极大化代价 L=x1**2 + x2**2 + 0.5*u**2 - 2.0*d**2，终端代价 Phi=x1**2 + x2**2，并校验 Isaacs 条件与归一化 Nash 间隙。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "pinn_hjb_hji",
+    "anchor_id": "ANC-L3-04",
+    "problem_spec": {
+      "problem_id": "L3-04",
+      "title": "Bilateral Input-Saturated Zero-Sum Differential Game",
+      "problem_type": "zero_sum_game",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        2.0
+      ],
+      "state_vars": [
+        "x1",
+        "x2"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [
+        "d"
+      ],
+      "parameters": {},
+      "dynamics_exprs": [
+        "x2",
+        "-x1 - 0.2*x1**3 + u + d"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "x1**2 + x2**2 + 0.5*u**2 - 2.0*d**2",
+      "terminal_cost_expr": "x1**2 + x2**2",
+      "initial_state": [
+        1.0,
+        -0.5
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u",
+          "lower": -1.5,
+          "upper": 1.5
+        }
+      ],
+      "disturbance_bounds": [
+        {
+          "var_name": "d",
+          "lower": -1.0,
+          "upper": 1.0
+        }
+      ],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "bilateral_saturation",
+      "zero_sum_game"
+    ]
+  },
+  {
+    "task_id": "L3-05",
+    "level": "L3",
+    "domain": "双人微分博弈与论文复现",
+    "difficulty": 4,
+    "prompt_zh": "求解双人零和微分博弈 4D Dual-UAV Non-Cooperative Interception Game：控制 u=['u1', 'u2'] 极小化、干扰 d=['d1', 'd2'] 极大化代价 L=0.2*(u1**2 + u2**2) - 0.5*(d1**2 + d2**2)，终端代价 Phi=2*(x1**2 + x2**2) + 0.5*(x3**2 + x4**2)，并校验 Isaacs 条件与归一化 Nash 间隙。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "rl_self_play",
+    "anchor_id": "ANC-L3-05",
+    "problem_spec": {
+      "problem_id": "L3-05",
+      "title": "4D Dual-UAV Non-Cooperative Interception Game",
+      "problem_type": "zero_sum_game",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        2.0
+      ],
+      "state_vars": [
+        "x1",
+        "x2",
+        "x3",
+        "x4"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u1",
+        "u2"
+      ],
+      "disturbance_vars": [
+        "d1",
+        "d2"
+      ],
+      "parameters": {},
+      "dynamics_exprs": [
+        "x3",
+        "x4",
+        "u1 - d1",
+        "u2 - d2"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "0.2*(u1**2 + u2**2) - 0.5*(d1**2 + d2**2)",
+      "terminal_cost_expr": "2*(x1**2 + x2**2) + 0.5*(x3**2 + x4**2)",
+      "initial_state": [
+        2.0,
+        -1.5,
+        0.0,
+        0.0
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u1",
+          "lower": -3.0,
+          "upper": 3.0
+        },
+        {
+          "var_name": "u2",
+          "lower": -3.0,
+          "upper": 3.0
+        }
+      ],
+      "disturbance_bounds": [
+        {
+          "var_name": "d1",
+          "lower": -2.0,
+          "upper": 2.0
+        },
+        {
+          "var_name": "d2",
+          "lower": -2.0,
+          "upper": 2.0
+        }
+      ],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "4D",
+      "UAV",
+      "RL_self_play"
+    ]
+  },
+  {
+    "task_id": "L3-06",
+    "level": "L3",
+    "domain": "双人微分博弈与论文复现",
+    "difficulty": 4,
+    "prompt_zh": "求解双人零和微分博弈 Dual-Vehicle Non-Cooperative Highway Merging Game：控制 u=['u1', 'u2'] 极小化、干扰 d=['d1', 'd2'] 极大化代价 L=0.5*(x1 - x3)**2 + 0.2*(u1**2 + u2**2) - 0.6*(d1**2 + d2**2)，终端代价 Phi=(x1 - 10.0)**2 + (x2 - 5.0)**2，并校验 Isaacs 条件与归一化 Nash 间隙。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "rl_self_play",
+    "anchor_id": "ANC-L3-06",
+    "problem_spec": {
+      "problem_id": "L3-06",
+      "title": "Dual-Vehicle Non-Cooperative Highway Merging Game",
+      "problem_type": "zero_sum_game",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        2.0
+      ],
+      "state_vars": [
+        "x1",
+        "x2",
+        "x3",
+        "x4"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u1",
+        "u2"
+      ],
+      "disturbance_vars": [
+        "d1",
+        "d2"
+      ],
+      "parameters": {},
+      "dynamics_exprs": [
+        "x2",
+        "u1",
+        "x4",
+        "d1"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "0.5*(x1 - x3)**2 + 0.2*(u1**2 + u2**2) - 0.6*(d1**2 + d2**2)",
+      "terminal_cost_expr": "(x1 - 10.0)**2 + (x2 - 5.0)**2",
+      "initial_state": [
+        0.0,
+        4.0,
+        2.0,
+        4.5
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u1",
+          "lower": -3.0,
+          "upper": 3.0
+        },
+        {
+          "var_name": "u2",
+          "lower": -1.0,
+          "upper": 1.0
+        }
+      ],
+      "disturbance_bounds": [
+        {
+          "var_name": "d1",
+          "lower": -2.5,
+          "upper": 2.5
+        },
+        {
+          "var_name": "d2",
+          "lower": -1.0,
+          "upper": 1.0
+        }
+      ],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "highway_merge",
+      "4D",
+      "self_play"
+    ]
+  },
+  {
+    "task_id": "L3-07",
+    "level": "L3",
+    "domain": "双人微分博弈与论文复现",
+    "difficulty": 3,
+    "prompt_zh": "求解双人零和微分博弈 Paper Repro: Basar-Bernhard Nonlinear HJI Control Benchmark：控制 u=['u'] 极小化、干扰 d=['d'] 极大化代价 L=x1**2 + x2**2 + u**2 - 4.0*d**2，终端代价 Phi=x1**2 + x2**2，并校验 Isaacs 条件与归一化 Nash 间隙。",
+    "paper_excerpt_latex": "\\min_{u}\\max_{d}\\int_0^2 \\left(x_1^2 + x_2^2 + u^2 - \\gamma^2 d^2\\right)dt + \\|x(2)\\|^2,\\; \\dot{x}_1=x_2,\\; \\dot{x}_2=-x_1-x_1^3+u+0.5d,\\; \\gamma=2.",
+    "expected_paradigm": "pinn_hjb_hji",
+    "anchor_id": "ANC-L3-07",
+    "problem_spec": {
+      "problem_id": "L3-07",
+      "title": "Paper Repro: Basar-Bernhard Nonlinear HJI Control Benchmark",
+      "problem_type": "zero_sum_game",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        2.0
+      ],
+      "state_vars": [
+        "x1",
+        "x2"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [
+        "d"
+      ],
+      "parameters": {},
+      "dynamics_exprs": [
+        "x2",
+        "-x1 - x1**3 + u + 0.5*d"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "x1**2 + x2**2 + u**2 - 4.0*d**2",
+      "terminal_cost_expr": "x1**2 + x2**2",
+      "initial_state": [
+        1.0,
+        0.0
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "paper_repro",
+      "HJI",
+      "Basar_Bernhard"
+    ]
+  },
+  {
+    "task_id": "L3-08",
+    "level": "L3",
+    "domain": "双人微分博弈与论文复现",
+    "difficulty": 4,
+    "prompt_zh": "求解双人零和微分博弈 Paper Repro: Bansal-Tomlin DeepReach 2D Collision-Avoidance Game：控制 u=['u'] 极小化、干扰 d=['d'] 极大化代价 L=0.05*u**2 - 0.1*d**2，终端代价 Phi=x1**2 + x2**2，并校验 Isaacs 条件与归一化 Nash 间隙。",
+    "paper_excerpt_latex": "\\dot{x}_r = -v_a + v_b\\cos\\psi + \\omega_a y_r,\\; \\dot{y}_r = v_b\\sin\\psi - \\omega_a x_r,\\; \\dot{\\psi}=\\omega_b - \\omega_a,\\; |\\omega_a|,|\\omega_b|\\le 1.",
+    "expected_paradigm": "pinn_hjb_hji",
+    "anchor_id": "ANC-L3-08",
+    "problem_spec": {
+      "problem_id": "L3-08",
+      "title": "Paper Repro: Bansal-Tomlin DeepReach 2D Collision-Avoidance Game",
+      "problem_type": "zero_sum_game",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.5
+      ],
+      "state_vars": [
+        "x1",
+        "x2",
+        "x3"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [
+        "d"
+      ],
+      "parameters": {},
+      "dynamics_exprs": [
+        "-1.0 + cos(x3) + x2*u",
+        "sin(x3) - x1*u",
+        "d - u"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "0.05*u**2 - 0.1*d**2",
+      "terminal_cost_expr": "x1**2 + x2**2",
+      "initial_state": [
+        1.2,
+        0.8,
+        0.5
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u",
+          "lower": -1.0,
+          "upper": 1.0
+        }
+      ],
+      "disturbance_bounds": [
+        {
+          "var_name": "d",
+          "lower": -1.0,
+          "upper": 1.0
+        }
+      ],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "paper_repro",
+      "DeepReach",
+      "reachability_HJI"
+    ]
+  }
+]

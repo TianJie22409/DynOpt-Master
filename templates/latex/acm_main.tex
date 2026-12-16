@@ -1,0 +1,36 @@
+\documentclass[sigconf,nonacm]{acmart}
+\usepackage{tabularx}
+\usepackage{subcaption}
+
+\newtheorem{assumption}{Assumption}
+
+\begin{document}
+
+\title{%%TITLE%%}
+
+\author{DynOpt-Master Research Group}
+\affiliation{%
+  \institution{Laboratory of Dynamical Optimization and Scientific Machine Learning}
+  \city{Beijing}
+  \country{China}
+}
+\email{research@dynopt-master.org}
+
+\begin{abstract}
+%%ABSTRACT%%
+\end{abstract}
+
+\keywords{Optimal Control, Differential Games, Physics-Informed Neural Networks, Scientific Verification}
+
+\maketitle
+
+\input{sections/01_intro}
+\input{sections/02_problem}
+\input{sections/03_method}
+\input{sections/04_experiments}
+\input{sections/05_discussion}
+\input{sections/06_conclusion}
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{refs}
+\end{document}

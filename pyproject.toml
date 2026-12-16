@@ -1,0 +1,51 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dynopt-master"
+version = "0.1.0"
+description = "基于 OpenAI Agents SDK 构建的动力系统最优控制、微分博弈、PDE 控制、随机控制、平均场博弈与神经算子垂直科研智能体"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "openai-agents>=0.20.0",
+    "openai>=2.0.0",
+    "pydantic>=2.10.0",
+    "pydantic-settings>=2.8.0",
+    "python-dotenv>=1.0.0",
+    "numpy>=1.26.0",
+    "scipy>=1.13.0",
+    "sympy>=1.13.0",
+    "matplotlib>=3.9.0",
+]
+
+[project.optional-dependencies]
+# 科学计算深度学习与学术文档处理（本机 MyPytorch 环境已预装 CUDA PyTorch 与 PyMuPDF）
+sciml = [
+    "torch>=2.5.0",
+    "gymnasium>=1.0.0",
+    "pymupdf>=1.24.0",
+    "python-pptx>=1.0.0",
+    "lxml>=5.0.0",
+    "pillow>=10.0.0",
+]
+# 阶段三可选 Web 外壳依赖（核心内核 dynopt/ 严禁依赖本分组）
+web = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.32.0",
+    "python-multipart>=0.0.9",
+]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["dynopt*"]
+
+[tool.pytest.ini_options]
+# 单元测试默认目录与导入路径配置
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-v"

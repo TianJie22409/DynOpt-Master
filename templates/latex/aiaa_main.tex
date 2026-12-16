@@ -1,0 +1,49 @@
+% Official AIAA Journal / Technical Conference LaTeX Template (new-aiaa.cls v1.2)
+% Switch [journal] to [conf] for AIAA SciTech / Aviation / ASCEND conference submissions.
+\documentclass[journal]{new-aiaa}
+
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{subcaption}
+\usepackage{longtable}
+\setlength\LTleft{0pt}
+
+% Note: new-aiaa.cls already loads newtxtext, newtxmath (provides amssymb symbols),
+% geometry, setspace, authblk, titlesec, caption (tableposition=top), natbib, hyperref,
+% and sets \bibliographystyle{new-aiaa}.
+\let\openbox\relax
+\usepackage{amsthm}
+\newtheorem{assumption}{Assumption}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newtheorem{proposition}{Proposition}
+\newtheorem{remark}{Remark}
+
+\title{%%TITLE%%}
+
+\author{DynOpt-Master Research Group\footnote{Research Staff, Laboratory of Dynamical Optimization and Scientific Machine Learning.}}
+\affil{Laboratory of Dynamical Optimization and Scientific Machine Learning, Beijing 100000, China}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+%%ABSTRACT%%
+\end{abstract}
+
+\input{sections/01_intro}
+\input{sections/02_problem}
+\input{sections/03_method}
+\input{sections/04_experiments}
+\input{sections/05_discussion}
+\input{sections/06_conclusion}
+
+\section*{Acknowledgments}
+The authors acknowledge deterministic verification infrastructure supporting this study.
+
+\bibliography{refs}
+
+\end{document}

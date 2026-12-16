@@ -1,0 +1,407 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ============================================================================
+ * DynOpt-Master · Instrument-Grade Scientific Workbench Design Tokens
+ * Quiet cool-tinted neutral ramp (drafting paper light / matte graphite dark),
+ * 8% hairline boundaries, one high-contrast scientific cobalt accent (#0066cc),
+ * strict 4px rhythm, CJK Noto Sans SC + JetBrains Mono tabular figures,
+ * and a single calibrated ease-out curve.
+ * ============================================================================ */
+:root {
+  --bg-app: #f4f6f9;
+  --bg-rail: #f6f7f9;
+  --bg-canvas: #ffffff;
+  --bg-subtle: #edf0f4;
+  --bg-hover: rgba(17, 24, 39, 0.045);
+
+  --border: rgba(17, 24, 39, 0.08);
+  --border-strong: rgba(17, 24, 39, 0.14);
+
+  --ink: #111827;
+  --ink-secondary: #4b5565;
+  --ink-muted: #687385;
+
+  /* Single disciplined scientific cobalt accent (5.57:1 contrast on white) */
+  --accent: #0066cc;
+  --accent-hover: #0052a3;
+  --accent-amber: #4b5565;
+  --accent-soft: rgba(0, 102, 204, 0.08);
+  --accent-soft-2: rgba(0, 102, 204, 0.14);
+  --accent-border: rgba(0, 102, 204, 0.24);
+
+  --ok: #15803d;
+  --ok-soft: rgba(21, 128, 61, 0.08);
+  --danger: #dc2626;
+  --danger-soft: rgba(220, 38, 38, 0.08);
+  --warn: #b45309;
+  --warn-soft: rgba(180, 83, 9, 0.08);
+
+  --shadow-card: 0 1px 2px rgba(17, 24, 39, 0.05);
+  --shadow-popover: 0 8px 24px rgba(17, 24, 39, 0.08), 0 1px 2px rgba(17, 24, 39, 0.04);
+  --shadow-composer-focus: 0 0 0 2px rgba(0, 102, 204, 0.16);
+
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --sans: "Noto Sans SC", "HarmonyOS Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", "SF Mono", "Cascadia Code", ui-monospace, Consolas, monospace;
+}
+
+.dark {
+  --bg-app: #0d0f12;
+  --bg-rail: #101216;
+  --bg-canvas: #15181d;
+  --bg-subtle: #1d2128;
+  --bg-hover: rgba(238, 240, 245, 0.055);
+
+  --border: rgba(238, 240, 245, 0.08);
+  --border-strong: rgba(238, 240, 245, 0.15);
+
+  --ink: #eef0f5;
+  --ink-secondary: #a1a8b5;
+  --ink-muted: #767f90;
+
+  --accent: #4c9eff;
+  --accent-hover: #70b2ff;
+  --accent-amber: #a1a8b5;
+  --accent-soft: rgba(76, 158, 255, 0.12);
+  --accent-soft-2: rgba(76, 158, 255, 0.20);
+  --accent-border: rgba(76, 158, 255, 0.28);
+
+  --ok: #4cc38a;
+  --ok-soft: rgba(76, 195, 138, 0.12);
+  --danger: #e5484d;
+  --danger-soft: rgba(229, 72, 77, 0.14);
+  --warn: #e5a93c;
+  --warn-soft: rgba(229, 169, 60, 0.12);
+
+  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --shadow-composer-focus: 0 0 0 2px rgba(76, 158, 255, 0.24);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  background: var(--bg-app);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.6;
+  line-break: strict;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+.font-mono-code {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ============================================================================
+ * Matte Surface & Control Primitives (Hairline Borders + Subtle Neutral Depth)
+ * ============================================================================ */
+.workbench-canvas {
+  background-color: var(--bg-app);
+}
+
+.surface-panel {
+  background-color: var(--bg-rail);
+}
+
+.surface-stage {
+  background-color: var(--bg-canvas);
+}
+
+.surface-card {
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card);
+}
+
+.surface-popover {
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-popover);
+}
+
+.dark .surface-popover {
+  background-color: #191d24;
+}
+
+.composer-shell {
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-card);
+  transition: border-color 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
+}
+
+.composer-shell:focus-within {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-composer-focus);
+}
+
+/* Primary button: solid cobalt on light, high-contrast off-white on dark */
+.btn-primary {
+  background-color: var(--accent);
+  color: #ffffff;
+  transition: background-color 140ms var(--ease-out), transform 120ms var(--ease-out), opacity 140ms var(--ease-out);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background-color: var(--accent-hover);
+}
+
+.dark .btn-primary {
+  background-color: #eef0f5;
+  color: #0f1115;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+
+.dark .btn-primary:hover:not(:disabled) {
+  background-color: #ffffff;
+}
+
+.btn-primary:active:not(:disabled),
+.btn-press:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.btn-press {
+  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out), transform 120ms var(--ease-out);
+}
+
+/* Active task checklist container (matte hairline card, zero breathing glow) */
+.task-island {
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-card);
+}
+
+.dark .task-island {
+  background-color: #191d24;
+}
+
+/* User message block: quiet neutral raised surface */
+.user-bubble {
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+
+.dark .user-bubble {
+  background-color: #1e232c;
+  border-color: var(--border);
+}
+
+/* Flat instrument keycap */
+.keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1;
+  padding: 3px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-canvas);
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.dark .keycap {
+  background-color: #1b1f27;
+}
+
+/* Quiet thin scrollbars */
+.quiet-scroll {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.quiet-scroll:hover {
+  scrollbar-color: rgba(107, 116, 135, 0.32) transparent;
+}
+.quiet-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.quiet-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.quiet-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 99px;
+}
+.quiet-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgba(107, 116, 135, 0.32);
+}
+.dark .quiet-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgba(161, 168, 181, 0.26);
+}
+
+/* Scientific Markdown & KaTeX Journal Typography */
+.dynopt-prose {
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.7;
+  line-break: strict;
+  word-break: break-word;
+}
+.dynopt-prose p {
+  margin: 0 0 0.75em 0;
+}
+.dynopt-prose p:last-child {
+  margin-bottom: 0;
+}
+.dynopt-prose h1,
+.dynopt-prose h2,
+.dynopt-prose h3 {
+  font-weight: 600;
+  text-wrap: balance;
+  margin: 1.2em 0 0.5em;
+  line-height: 1.35;
+}
+.dynopt-prose h1 { font-size: 1.28em; letter-spacing: -0.01em; }
+.dynopt-prose h2 { font-size: 1.14em; }
+.dynopt-prose h3 { font-size: 1.03em; }
+.dynopt-prose ul,
+.dynopt-prose ol {
+  margin: 0.5em 0 0.75em;
+  padding-left: 1.4em;
+}
+.dynopt-prose li {
+  margin: 0.25em 0;
+}
+.dynopt-prose blockquote {
+  margin: 0.75em 0;
+  padding: 0.5em 1em;
+  border-left: 2px solid var(--accent);
+  background: var(--bg-rail);
+  border-radius: 0 8px 8px 0;
+  color: var(--ink-secondary);
+}
+.dynopt-prose a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--accent-border);
+}
+.dynopt-prose a:hover {
+  text-decoration-color: var(--accent);
+}
+.dynopt-prose table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin: 0.9em 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.dynopt-prose th,
+.dynopt-prose td {
+  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  padding: 8px 12px;
+  text-align: left;
+}
+.dynopt-prose th:last-child,
+.dynopt-prose td:last-child {
+  border-right: none;
+}
+.dynopt-prose tr:last-child td {
+  border-bottom: none;
+}
+.dynopt-prose th {
+  background: var(--bg-rail);
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+.dynopt-prose code:not(pre code) {
+  font-family: var(--mono);
+  font-size: 0.87em;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--ink);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.dynopt-prose .katex {
+  white-space: normal;
+  font-size: 1.04em;
+}
+/* Display Equation Plate: Primary Visual Moment in Scientific Prose */
+.dynopt-prose .katex-display {
+  display: block;
+  margin: 1em 0;
+  padding: 12px 16px;
+  background: var(--bg-rail);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: normal;
+}
+
+/* Highlight.js Syntax Palette (No italic comments for CJK legibility) */
+.hljs {
+  background: transparent !important;
+  color: #e2e8f0;
+}
+.hljs-keyword, .hljs-selector-tag, .hljs-built_in { color: #7db4ff; }
+.hljs-string, .hljs-attr { color: #86efac; }
+.hljs-number, .hljs-literal { color: #fcd34d; }
+.hljs-comment, .hljs-quote { color: #768396; font-style: normal; }
+.hljs-title, .hljs-function, .hljs-section { color: #93c5fd; }
+.hljs-variable, .hljs-params { color: #eef0f5; }
+
+/* Process fold hiding switch */
+.hide-process .process-fold-block {
+  display: none !important;
+}
+
+/* Keyboard focus ring */
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 2x2 dot grid pulse reserved strictly for live running step indicator */
+@keyframes taskDotPulse {
+  0%, 100% { opacity: 0.28; transform: scale(0.86); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+.task-dot-1 { transform-box: fill-box; transform-origin: center; animation: taskDotPulse 1.1s ease-in-out 0.00s infinite; }
+.task-dot-2 { transform-box: fill-box; transform-origin: center; animation: taskDotPulse 1.1s ease-in-out 0.22s infinite; }
+.task-dot-3 { transform-box: fill-box; transform-origin: center; animation: taskDotPulse 1.1s ease-in-out 0.44s infinite; }
+.task-dot-4 { transform-box: fill-box; transform-origin: center; animation: taskDotPulse 1.1s ease-in-out 0.66s infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .task-dot-1,
+  .task-dot-2,
+  .task-dot-3,
+  .task-dot-4 {
+    animation: none !important;
+  }
+}

@@ -1,0 +1,56 @@
+% Official arXiv Preprint LaTeX Template (arxiv.sty)
+\documentclass{article}
+
+\usepackage{arxiv}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{subcaption}
+\usepackage{nicefrac}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!55!black,citecolor=teal!60!black,urlcolor=blue!55!black]{hyperref}
+
+\newtheorem{assumption}{Assumption}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newtheorem{proposition}{Proposition}
+\newtheorem{corollary}{Corollary}
+\newtheorem{remark}{Remark}
+
+\title{%%TITLE%%}
+
+\author{
+  DynOpt-Master Research Group \\
+  Laboratory of Dynamical Optimization and Scientific Machine Learning \\
+  \texttt{research@dynopt-master.org}
+}
+
+\renewcommand{\shorttitle}{%%SHORT_TITLE%%}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+%%ABSTRACT%%
+\end{abstract}
+
+\keywords{Optimal Control \and Differential Games \and Mean-Field Games \and Physics-Informed Neural Operators}
+
+\input{sections/01_intro}
+\input{sections/02_problem}
+\input{sections/03_method}
+\input{sections/04_experiments}
+\input{sections/05_discussion}
+\input{sections/06_conclusion}
+
+\bibliographystyle{unsrtnat}
+\bibliography{refs}
+
+\end{document}

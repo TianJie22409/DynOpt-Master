@@ -1,0 +1,703 @@
+[
+  {
+    "task_id": "L4-01",
+    "level": "L4",
+    "domain": "PDE 边界与分布控制",
+    "difficulty": 4,
+    "prompt_zh": "求解 PDE 最优控制问题 1D Heat Equation Dirichlet Boundary Temperature Control：空间变量 ['xi1']，状态 PDE y_t = alpha*y_xi1_xi1，边界条件 ['y(0,t)=0', 'y(1,t)=u(t)']，采用隐式 Crank-Nicolson 伴随梯度法并校验 PDE 残差与 KKT 梯度。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "pde_adjoint_collocation",
+    "anchor_id": "ANC-L4-01",
+    "problem_spec": {
+      "problem_id": "L4-01",
+      "title": "1D Heat Equation Dirichlet Boundary Temperature Control",
+      "problem_type": "pde_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "y"
+      ],
+      "spatial_vars": [
+        "xi1"
+      ],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "alpha": 0.15,
+        "q_f": 10.0,
+        "r": 0.05
+      },
+      "dynamics_exprs": [
+        "alpha*y_xi1_xi1"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [
+        "y(0,t)=0",
+        "y(1,t)=u(t)"
+      ],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "r*u**2",
+      "terminal_cost_expr": "q_f*y**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u",
+          "lower": -5.0,
+          "upper": 5.0
+        }
+      ],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "heat_pde",
+      "Dirichlet",
+      "CN_adjoint"
+    ]
+  },
+  {
+    "task_id": "L4-02",
+    "level": "L4",
+    "domain": "PDE 边界与分布控制",
+    "difficulty": 4,
+    "prompt_zh": "求解 PDE 最优控制问题 1D Heat Equation Neumann Heat-Flux Boundary Control：空间变量 ['xi1']，状态 PDE y_t = alpha*y_xi1_xi1，边界条件 ['y_xi1(0,t)=0', 'y_xi1(1,t)=u(t)']，采用隐式 Crank-Nicolson 伴随梯度法并校验 PDE 残差与 KKT 梯度。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "pde_adjoint_collocation",
+    "anchor_id": "ANC-L4-02",
+    "problem_spec": {
+      "problem_id": "L4-02",
+      "title": "1D Heat Equation Neumann Heat-Flux Boundary Control",
+      "problem_type": "pde_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "y"
+      ],
+      "spatial_vars": [
+        "xi1"
+      ],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "alpha": 0.12,
+        "q_f": 8.0,
+        "r": 0.05
+      },
+      "dynamics_exprs": [
+        "alpha*y_xi1_xi1"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [
+        "y_xi1(0,t)=0",
+        "y_xi1(1,t)=u(t)"
+      ],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "r*u**2",
+      "terminal_cost_expr": "q_f*y**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u",
+          "lower": -5.0,
+          "upper": 5.0
+        }
+      ],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "heat_pde",
+      "Neumann"
+    ]
+  },
+  {
+    "task_id": "L4-03",
+    "level": "L4",
+    "domain": "PDE 边界与分布控制",
+    "difficulty": 5,
+    "prompt_zh": "求解 PDE 最优控制问题 2D Heat Equation Boundary Tracking Control：空间变量 ['xi1', 'xi2']，状态 PDE y_t = alpha*(y_xi1_xi1 + y_xi2_xi2)，边界条件 ['y|_{\\\\partial\\\\Omega}=u(t)']，采用隐式 Crank-Nicolson 伴随梯度法并校验 PDE 残差与 KKT 梯度。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "pde_adjoint_collocation",
+    "anchor_id": "ANC-L4-03",
+    "problem_spec": {
+      "problem_id": "L4-03",
+      "title": "2D Heat Equation Boundary Tracking Control",
+      "problem_type": "pde_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "y"
+      ],
+      "spatial_vars": [
+        "xi1",
+        "xi2"
+      ],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "alpha": 0.1,
+        "q_f": 5.0,
+        "r": 0.1
+      },
+      "dynamics_exprs": [
+        "alpha*(y_xi1_xi1 + y_xi2_xi2)"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [
+        "y|_{\\partial\\Omega}=u(t)"
+      ],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "r*u**2",
+      "terminal_cost_expr": "q_f*y**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u",
+          "lower": -5.0,
+          "upper": 5.0
+        }
+      ],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "2D_PDE",
+      "heat_tracking"
+    ]
+  },
+  {
+    "task_id": "L4-04",
+    "level": "L4",
+    "domain": "PDE 边界与分布控制",
+    "difficulty": 4,
+    "prompt_zh": "求解 PDE 最优控制问题 1D Viscous Burgers Equation Boundary Stabilization：空间变量 ['xi1']，状态 PDE y_t = nu*y_xi1_xi1 - y*y_xi1，边界条件 ['y(0,t)=0', 'y(1,t)=u(t)']，采用隐式 Crank-Nicolson 伴随梯度法并校验 PDE 残差与 KKT 梯度。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "pde_adjoint_collocation",
+    "anchor_id": "ANC-L4-04",
+    "problem_spec": {
+      "problem_id": "L4-04",
+      "title": "1D Viscous Burgers Equation Boundary Stabilization",
+      "problem_type": "pde_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "y"
+      ],
+      "spatial_vars": [
+        "xi1"
+      ],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "nu": 0.08,
+        "q_f": 6.0,
+        "r": 0.05
+      },
+      "dynamics_exprs": [
+        "nu*y_xi1_xi1 - y*y_xi1"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [
+        "y(0,t)=0",
+        "y(1,t)=u(t)"
+      ],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "r*u**2",
+      "terminal_cost_expr": "q_f*y**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u",
+          "lower": -5.0,
+          "upper": 5.0
+        }
+      ],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "Burgers",
+      "nonlinear_PDE",
+      "boundary"
+    ]
+  },
+  {
+    "task_id": "L4-05",
+    "level": "L4",
+    "domain": "PDE 边界与分布控制",
+    "difficulty": 4,
+    "prompt_zh": "求解 PDE 最优控制问题 1D Viscous Burgers Distributed Optimal Control：空间变量 ['xi1']，状态 PDE y_t = nu*y_xi1_xi1 - y*y_xi1 + u，边界条件 ['y(0,t)=0', 'y(1,t)=0']，采用隐式 Crank-Nicolson 伴随梯度法并校验 PDE 残差与 KKT 梯度。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "pde_adjoint_collocation",
+    "anchor_id": "ANC-L4-05",
+    "problem_spec": {
+      "problem_id": "L4-05",
+      "title": "1D Viscous Burgers Distributed Optimal Control",
+      "problem_type": "pde_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "y"
+      ],
+      "spatial_vars": [
+        "xi1"
+      ],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "nu": 0.05,
+        "q": 2.0,
+        "r": 0.1
+      },
+      "dynamics_exprs": [
+        "nu*y_xi1_xi1 - y*y_xi1 + u"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [
+        "y(0,t)=0",
+        "y(1,t)=0"
+      ],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "q*y**2 + r*u**2",
+      "terminal_cost_expr": "2.0*y**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u",
+          "lower": -5.0,
+          "upper": 5.0
+        }
+      ],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "Burgers",
+      "distributed_control"
+    ]
+  },
+  {
+    "task_id": "L4-06",
+    "level": "L4",
+    "domain": "PDE 边界与分布控制",
+    "difficulty": 4,
+    "prompt_zh": "求解 PDE 最优控制问题 1D Fisher-KPP Reaction-Diffusion State Steering：空间变量 ['xi1']，状态 PDE y_t = alpha*y_xi1_xi1 + y*(1 - y) + u，边界条件 ['y_xi1(0,t)=0', 'y_xi1(1,t)=0']，采用隐式 Crank-Nicolson 伴随梯度法并校验 PDE 残差与 KKT 梯度。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "pde_adjoint_collocation",
+    "anchor_id": "ANC-L4-06",
+    "problem_spec": {
+      "problem_id": "L4-06",
+      "title": "1D Fisher-KPP Reaction-Diffusion State Steering",
+      "problem_type": "pde_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "y"
+      ],
+      "spatial_vars": [
+        "xi1"
+      ],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "alpha": 0.1,
+        "r": 0.1
+      },
+      "dynamics_exprs": [
+        "alpha*y_xi1_xi1 + y*(1 - y) + u"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [
+        "y_xi1(0,t)=0",
+        "y_xi1(1,t)=0"
+      ],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "r*u**2",
+      "terminal_cost_expr": "5.0*(y - 0.8)**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u",
+          "lower": -5.0,
+          "upper": 5.0
+        }
+      ],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "Fisher_KPP",
+      "reaction_diffusion"
+    ]
+  },
+  {
+    "task_id": "L4-07",
+    "level": "L4",
+    "domain": "PDE 边界与分布控制",
+    "difficulty": 4,
+    "prompt_zh": "求解 PDE 最优控制问题 1D Damped Wave Equation Boundary Vibration Suppression：空间变量 ['xi1']，状态 PDE y_t = c**2*y_xi1_xi1 - damp*y，边界条件 ['y(0,t)=0', 'y_xi1(1,t)=u(t)']，采用隐式 Crank-Nicolson 伴随梯度法并校验 PDE 残差与 KKT 梯度。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "pde_adjoint_collocation",
+    "anchor_id": "ANC-L4-07",
+    "problem_spec": {
+      "problem_id": "L4-07",
+      "title": "1D Damped Wave Equation Boundary Vibration Suppression",
+      "problem_type": "pde_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "y"
+      ],
+      "spatial_vars": [
+        "xi1"
+      ],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "c": 1.0,
+        "damp": 0.2,
+        "r": 0.05
+      },
+      "dynamics_exprs": [
+        "c**2*y_xi1_xi1 - damp*y"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [
+        "y(0,t)=0",
+        "y_xi1(1,t)=u(t)"
+      ],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "r*u**2",
+      "terminal_cost_expr": "4.0*y**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u",
+          "lower": -5.0,
+          "upper": 5.0
+        }
+      ],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "wave_pde",
+      "vibration_suppression"
+    ]
+  },
+  {
+    "task_id": "L4-08",
+    "level": "L4",
+    "domain": "PDE 边界与分布控制",
+    "difficulty": 4,
+    "prompt_zh": "求解 PDE 最优控制问题 1D Advection-Diffusion Pollutant Source Control：空间变量 ['xi1']，状态 PDE y_t = alpha*y_xi1_xi1 - vel*y_xi1 + u，边界条件 ['y(0,t)=0', 'y_xi1(1,t)=0']，采用隐式 Crank-Nicolson 伴随梯度法并校验 PDE 残差与 KKT 梯度。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "pde_adjoint_collocation",
+    "anchor_id": "ANC-L4-08",
+    "problem_spec": {
+      "problem_id": "L4-08",
+      "title": "1D Advection-Diffusion Pollutant Source Control",
+      "problem_type": "pde_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "y"
+      ],
+      "spatial_vars": [
+        "xi1"
+      ],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "alpha": 0.08,
+        "vel": 0.5,
+        "r": 0.1
+      },
+      "dynamics_exprs": [
+        "alpha*y_xi1_xi1 - vel*y_xi1 + u"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [
+        "y(0,t)=0",
+        "y_xi1(1,t)=0"
+      ],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "y**2 + r*u**2",
+      "terminal_cost_expr": "3.0*y**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u",
+          "lower": -5.0,
+          "upper": 5.0
+        }
+      ],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "advection_diffusion",
+      "source_control"
+    ]
+  },
+  {
+    "task_id": "L4-09",
+    "level": "L4",
+    "domain": "PDE 边界与分布控制",
+    "difficulty": 4,
+    "prompt_zh": "求解 PDE 最优控制问题 Box-Constrained Bilinear Parabolic PDE Control：空间变量 ['xi1']，状态 PDE y_t = alpha*y_xi1_xi1 + u*y，边界条件 ['y(0,t)=0', 'y(1,t)=0']，采用隐式 Crank-Nicolson 伴随梯度法并校验 PDE 残差与 KKT 梯度。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "pde_adjoint_collocation",
+    "anchor_id": "ANC-L4-09",
+    "problem_spec": {
+      "problem_id": "L4-09",
+      "title": "Box-Constrained Bilinear Parabolic PDE Control",
+      "problem_type": "pde_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "y"
+      ],
+      "spatial_vars": [
+        "xi1"
+      ],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "alpha": 0.12,
+        "r": 0.05
+      },
+      "dynamics_exprs": [
+        "alpha*y_xi1_xi1 + u*y"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [
+        "y(0,t)=0",
+        "y(1,t)=0"
+      ],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "r*u**2",
+      "terminal_cost_expr": "6.0*(y - 0.5)**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u",
+          "lower": -5.0,
+          "upper": 5.0
+        }
+      ],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "bilinear_PDE",
+      "box_constrained"
+    ]
+  },
+  {
+    "task_id": "L4-10",
+    "level": "L4",
+    "domain": "PDE 边界与分布控制",
+    "difficulty": 4,
+    "prompt_zh": "求解 PDE 最优控制问题 Paper Repro: Troeltzsch Parabolic Dirichlet Boundary Control Benchmark：空间变量 ['xi1']，状态 PDE y_t = alpha*y_xi1_xi1，边界条件 ['y(0,t)=0', 'y(1,t)=u(t)']，采用隐式 Crank-Nicolson 伴随梯度法并校验 PDE 残差与 KKT 梯度。",
+    "paper_excerpt_latex": "\\min_{u \\in [-5,5]} J(y,u) = 10\\int_0^1 (y(\\xi,1)-y_d(\\xi))^2 d\\xi + 0.02\\int_0^1 u(t)^2 dt,\\; y_t = 0.15 y_{\\xi\\xi},\\; y(0,t)=0,\\; y(1,t)=u(t).",
+    "expected_paradigm": "pde_adjoint_collocation",
+    "anchor_id": "ANC-L4-10",
+    "problem_spec": {
+      "problem_id": "L4-10",
+      "title": "Paper Repro: Troeltzsch Parabolic Dirichlet Boundary Control Benchmark",
+      "problem_type": "pde_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "y"
+      ],
+      "spatial_vars": [
+        "xi1"
+      ],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "alpha": 0.15,
+        "q_f": 10.0,
+        "r": 0.02
+      },
+      "dynamics_exprs": [
+        "alpha*y_xi1_xi1"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [
+        "y(0,t)=0",
+        "y(1,t)=u(t)"
+      ],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "r*u**2",
+      "terminal_cost_expr": "q_f*y**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u",
+          "lower": -5.0,
+          "upper": 5.0
+        }
+      ],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "paper_repro",
+      "Troeltzsch",
+      "parabolic_KKT"
+    ]
+  }
+]

@@ -1,0 +1,140 @@
+{
+  "norm_id": "multi_agent_and_game_learning",
+  "title": "第八类：多智能体学习与博弈学习（多智能体交互结构型）",
+  "abstract": {
+    "min_words": 140,
+    "recommended_min_words": 160,
+    "recommended_max_words": 240,
+    "max_words": 280,
+    "forbid_math": true,
+    "forbid_citations": true,
+    "require_numeric_anchor": true
+  },
+  "required_patterns": [
+    {
+      "id": "intro_roadmap",
+      "severity": "violation",
+      "label": "引言末尾组织段/路线图",
+      "patterns": [
+        "remainder\\s+of\\s+(?:this|the)\\s+paper\\s+is\\s+organized",
+        "rest\\s+of\\s+(?:this|the)\\s+paper\\s+is\\s+organized",
+        "Section\\s+2\\b.*Section\\s+3\\b"
+      ],
+      "fix_hint": "在引言末段补写全篇章节组织段。"
+    },
+    {
+      "id": "joint_action_space",
+      "severity": "violation",
+      "label": "个体与联合动作空间定义（joint action / hybrid action）",
+      "patterns": [
+        "joint\\s+action",
+        "hybrid\\s+action",
+        "\\\\prod_\\{?i"
+      ],
+      "fix_hint": "在模型章分别严格定义个体动作空间 A_i 与联合动作空间 A = prod_i A_i。"
+    },
+    {
+      "id": "info_structure_ctde",
+      "severity": "violation",
+      "label": "训练与执行信息结构声明（CTDE / 去中心化执行 / 参数共享）",
+      "patterns": [
+        "decentralized\\s+execution",
+        "centralized\\s+training",
+        "\\bCTDE\\b",
+        "parameter\\s+sharing",
+        "centralized\\s+critic"
+      ],
+      "fix_hint": "明确交代训练与执行阶段谁能看到全局状态、是否去中心化执行以及是否共享参数。"
+    },
+    {
+      "id": "framework_figure",
+      "severity": "violation",
+      "label": "多主体网络分工与信息流总框架图",
+      "patterns": [
+        "\\\\begin\\{figure\\*?\\}"
+      ],
+      "fix_hint": "在方法章加入多主体网络分工与信息流总框架图（清晰区分训练与执行侧）。"
+    },
+    {
+      "id": "opponent_or_interaction_setup",
+      "severity": "violation",
+      "label": "对手或博弈交互设置（自博弈/对手池/固定对手/合作设定）",
+      "patterns": [
+        "self[\\-\\s]?play",
+        "opponent\\s+pool",
+        "fictitious\\s+play",
+        "fixed\\s+opponent",
+        "pursuit[\\-\\s]evasion",
+        "cooperative\\s+(?:multi[\\-\\s]agent|benchmark|task)"
+      ],
+      "fix_hint": "在实验章明确写清对手训练与评估设置（固定对手、自博弈、对手池或虚拟博弈）。"
+    },
+    {
+      "id": "hyperparameter_table",
+      "severity": "violation",
+      "label": "全字段超参数表",
+      "patterns": [
+        "hyper[\\-\\s]?parameter",
+        "learning\\s+rate.*batch\\s+size|batch\\s+size.*learning\\s+rate"
+      ],
+      "fix_hint": "提供全字段超参表，并在表注中说明多任务或多动作空间下的差异。"
+    },
+    {
+      "id": "ablation_study",
+      "severity": "violation",
+      "label": "逐模块消融与鲁棒性实验",
+      "patterns": [
+        "ablation"
+      ],
+      "fix_hint": "在实验章补充交互组件逐项消融及规模/对手鲁棒性测试。"
+    },
+    {
+      "id": "multiseed_stats",
+      "severity": "violation",
+      "label": "多随机种子统计口径（mean ± std / SE）",
+      "patterns": [
+        "random\\s+seeds?",
+        "standard\\s+(?:deviation|error)",
+        "\\\\pm"
+      ],
+      "fix_hint": "报告多随机种子的均值与标准差/标准误，禁止只给单一种子结果。"
+    },
+    {
+      "id": "compute_resources",
+      "severity": "violation",
+      "label": "独立计算资源与算力声明",
+      "patterns": [
+        "(?:RTX|GPU|CPU|CUDA|RAM|workstation|compute\\s+resources|computational\\s+resources)"
+      ],
+      "fix_hint": "按单智能体同标准补充 CPU/GPU/RAM 硬件与总训练步数声明。"
+    },
+    {
+      "id": "scalability_limitations",
+      "severity": "violation",
+      "label": "可扩展性/非平稳性 Limitations 讨论",
+      "patterns": [
+        "limitations?",
+        "scalability",
+        "non[\\-\\s]?stationarity"
+      ],
+      "fix_hint": "在结论前直面智能体数量上限、对手假设与非平稳性等局限。"
+    },
+    {
+      "id": "future_work",
+      "severity": "violation",
+      "label": "具体 Future Work 列举",
+      "patterns": [
+        "future\\s+work",
+        "future\\s+research",
+        "will\\s+be\\s+extended"
+      ],
+      "fix_hint": "在结论末段列出 2 到 4 条具体的多智能体扩展方向。"
+    }
+  ],
+  "forbidden_placeholders": [
+    "\\[DATA_NEEDED[^\\]]*\\]",
+    "\\[CITATION_NEEDED[^\\]]*\\]",
+    "\\bTODO\\b",
+    "\\bTBD\\b"
+  ]
+}

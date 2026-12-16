@@ -1,0 +1,797 @@
+"""Web 工作台持久化数据库（SQLite WAL + PBKDF2 密码哈希 + HMAC 会话令牌 + 无损 item_json）。"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+import secrets
+import sqlite3
+import time
+import uuid
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterator, Optional
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def hash_password(password: str) -> str:
+    """使用 PBKDF2-HMAC-SHA256 与 16 字节随机盐计算安全密码哈希。"""
+    salt = secrets.token_bytes(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 120_000)
+    return f"pbkdf2_sha256${salt.hex()}${dk.hex()}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    """恒定时间比对密码哈希。"""
+    try:
+        scheme, salt_hex, dk_hex = stored_hash.split("$", 2)
+        if scheme != "pbkdf2_sha256":
+            return False
+        salt = bytes.fromhex(salt_hex)
+        expected = bytes.fromhex(dk_hex)
+        actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 120_000)
+        return hmac.compare_digest(actual, expected)
+    except Exception:
+        return False
+
+
+def sign_session_token(user_id: str, username: str, secret: str, ttl_seconds: int = 86400 * 7) -> str:
+    """签发带过期时间的 HMAC-SHA256 会话令牌（不依赖第三方 JWT 库）。"""
+    payload = {"uid": user_id, "usr": username, "exp": int(time.time()) + int(ttl_seconds)}
+    raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(raw).decode("ascii")
+    sig = hmac.new(secret.encode("utf-8"), b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{b64}.{sig}"
+
+
+def verify_session_token(token: str, secret: str) -> Optional[dict[str, Any]]:
+    """校验 HMAC 签名与有效期，合法时返回 `{user_id, username}`。"""
+    try:
+        b64, sig = token.rsplit(".", 1)
+        expected = hmac.new(secret.encode("utf-8"), b64.encode("ascii"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected):
+            return None
+        payload = json.loads(base64.urlsafe_b64decode(b64.encode("ascii")).decode("utf-8"))
+        if int(payload.get("exp", 0)) < int(time.time()):
+            return None
+        return {"user_id": str(payload["uid"]), "username": str(payload["usr"])}
+    except Exception:
+        return None
+
+
+class AppDatabase:
+    """管理 Web 用户账号、多科研会话、以及无损 `item_json` 轨迹存储的 SQLite WAL 引擎。"""
+
+    def __init__(self, db_path: Path | str) -> None:
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._init_schema()
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        conn = sqlite3.connect(str(self.db_path), timeout=15.0)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute("PRAGMA synchronous=NORMAL;")
+            conn.execute("PRAGMA foreign_keys=ON;")
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def _init_schema(self) -> None:
+        with self._connect() as conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS users (
+                    user_id TEXT PRIMARY KEY,
+                    username TEXT UNIQUE NOT NULL,
+                    password_hash TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS chats (
+                    chat_id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+                    title TEXT NOT NULL,
+                    mode TEXT NOT NULL DEFAULT 'chat',
+                    workspace_id TEXT DEFAULT NULL,
+                    is_pinned INTEGER NOT NULL DEFAULT 0,
+                    pinned_at TEXT DEFAULT NULL,
+                    run_state_json TEXT NOT NULL DEFAULT '{}',
+                    history_json TEXT NOT NULL DEFAULT '[]',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS chat_items (
+                    item_id TEXT PRIMARY KEY,
+                    chat_id TEXT NOT NULL REFERENCES chats(chat_id) ON DELETE CASCADE,
+                    seq INTEGER NOT NULL,
+                    role TEXT NOT NULL,
+                    event_type TEXT NOT NULL,
+                    item_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_chats_user ON chats(user_id, updated_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_items_chat_seq ON chat_items(chat_id, seq ASC);
+
+                CREATE TABLE IF NOT EXISTS model_configs (
+                    config_id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+                    name TEXT NOT NULL,
+                    provider TEXT NOT NULL DEFAULT '自定义',
+                    protocol TEXT NOT NULL DEFAULT 'chat_completions',
+                    base_url TEXT NOT NULL,
+                    api_key TEXT NOT NULL,
+                    model TEXT NOT NULL,
+                    reasoning_effort TEXT,
+                    context_window INTEGER NOT NULL DEFAULT 128000,
+                    is_default INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_models_user ON model_configs(user_id, is_default DESC, created_at ASC);
+
+                CREATE TABLE IF NOT EXISTS workspaces (
+                    workspace_id TEXT PRIMARY KEY,
+                    user_id TEXT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+                    name TEXT NOT NULL,
+                    root_path TEXT NOT NULL,
+                    is_active INTEGER NOT NULL DEFAULT 0,
+                    is_pinned INTEGER NOT NULL DEFAULT 0,
+                    pinned_at TEXT DEFAULT NULL,
+                    permission_mode TEXT DEFAULT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_ws_user ON workspaces(user_id, is_active DESC, created_at ASC);
+
+                CREATE TABLE IF NOT EXISTS user_settings (
+                    user_id TEXT PRIMARY KEY REFERENCES users(user_id) ON DELETE CASCADE,
+                    default_permission_mode TEXT NOT NULL DEFAULT 'default',
+                    updated_at TEXT NOT NULL
+                );
+                """
+            )
+            # 零停机平滑迁移：为既有历史库的 workspaces / chats 表补齐新列
+            ws_cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(workspaces)").fetchall()}
+            if "permission_mode" not in ws_cols:
+                conn.execute("ALTER TABLE workspaces ADD COLUMN permission_mode TEXT DEFAULT NULL")
+            if "is_pinned" not in ws_cols:
+                conn.execute("ALTER TABLE workspaces ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0")
+            if "pinned_at" not in ws_cols:
+                conn.execute("ALTER TABLE workspaces ADD COLUMN pinned_at TEXT DEFAULT NULL")
+
+            chat_cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(chats)").fetchall()}
+            if "workspace_id" not in chat_cols:
+                conn.execute("ALTER TABLE chats ADD COLUMN workspace_id TEXT DEFAULT NULL")
+            if "is_pinned" not in chat_cols:
+                conn.execute("ALTER TABLE chats ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0")
+            if "pinned_at" not in chat_cols:
+                conn.execute("ALTER TABLE chats ADD COLUMN pinned_at TEXT DEFAULT NULL")
+
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_ws_user_pinned ON workspaces(user_id, is_pinned DESC, pinned_at DESC)"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_chats_user_pinned ON chats(user_id, is_pinned DESC, updated_at DESC)"
+            )
+
+    # ---------------- 用户管理 ----------------
+
+    def create_user(self, username: str, password: str) -> dict[str, Any]:
+        clean = username.strip()
+        if len(clean) < 2 or len(clean) > 48:
+            raise ValueError("用户名长度需在 2 到 48 个字符之间。")
+        if len(password) < 4:
+            raise ValueError("密码长度至少为 4 个字符。")
+        uid = f"usr_{uuid.uuid4().hex[:12]}"
+        now = _utc_now()
+        pw_hash = hash_password(password)
+        try:
+            with self._connect() as conn:
+                conn.execute(
+                    "INSERT INTO users(user_id, username, password_hash, created_at) VALUES (?, ?, ?, ?)",
+                    (uid, clean, pw_hash, now),
+                )
+        except sqlite3.IntegrityError as exc:
+            raise ValueError(f"用户名 '{clean}' 已被注册。") from exc
+        return {"user_id": uid, "username": clean, "created_at": now}
+
+    def authenticate_user(self, username: str, password: str) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT user_id, username, password_hash, created_at FROM users WHERE username = ?",
+                (username.strip(),),
+            ).fetchone()
+        if row is None or not verify_password(password, str(row["password_hash"])):
+            return None
+        return {
+            "user_id": str(row["user_id"]),
+            "username": str(row["username"]),
+            "created_at": str(row["created_at"]),
+        }
+
+    def get_user(self, user_id: str) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT user_id, username, created_at FROM users WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def get_or_create_default_local_user(self, default_username: str = "local") -> dict[str, Any]:
+        """本机免密直连模式：优先复用已存在的首个本地账号（保留全部历史对话/模型/工作区），空库时自动创建。"""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT user_id, username, created_at FROM users ORDER BY created_at ASC LIMIT 1"
+            ).fetchone()
+            if row is not None:
+                return dict(row)
+        try:
+            return self.create_user(default_username, secrets.token_hex(24))
+        except ValueError:
+            with self._connect() as conn:
+                row = conn.execute(
+                    "SELECT user_id, username, created_at FROM users ORDER BY created_at ASC LIMIT 1"
+                ).fetchone()
+            if row is not None:
+                return dict(row)
+            raise
+
+    # ---------------- 多会话与无损 item_json 管理 ----------------
+
+    def create_chat(
+        self,
+        user_id: str,
+        title: str = "新科研会话",
+        mode: str = "chat",
+        workspace_id: Optional[str] = None,
+    ) -> dict[str, Any]:
+        cid = f"chat_{uuid.uuid4().hex[:12]}"
+        now = _utc_now()
+        clean_ws = str(workspace_id).strip() if workspace_id and str(workspace_id).strip() else None
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO chats(
+                    chat_id, user_id, title, mode, workspace_id, is_pinned, pinned_at,
+                    run_state_json, history_json, created_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, 0, NULL, '{}', '[]', ?, ?)
+                """,
+                (cid, user_id, title.strip() or "新科研会话", mode, clean_ws, now, now),
+            )
+        return {
+            "chat_id": cid,
+            "user_id": user_id,
+            "title": title.strip() or "新科研会话",
+            "mode": mode,
+            "workspace_id": clean_ws,
+            "is_pinned": False,
+            "pinned_at": None,
+            "created_at": now,
+            "updated_at": now,
+        }
+
+    def list_chats(self, user_id: str) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT chat_id, user_id, title, mode, workspace_id, is_pinned, pinned_at, created_at, updated_at
+                FROM chats WHERE user_id = ?
+                ORDER BY is_pinned DESC, pinned_at DESC, updated_at DESC
+                """,
+                (user_id,),
+            ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            d = dict(r)
+            d["is_pinned"] = bool(d.get("is_pinned"))
+            out.append(d)
+        return out
+
+    def set_chat_pinned(self, user_id: str, chat_id: str, pinned: bool) -> Optional[dict[str, Any]]:
+        now = _utc_now() if pinned else None
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT chat_id FROM chats WHERE user_id = ? AND chat_id = ?",
+                (user_id, chat_id),
+            ).fetchone()
+            if row is None:
+                return None
+            conn.execute(
+                "UPDATE chats SET is_pinned = ?, pinned_at = ? WHERE user_id = ? AND chat_id = ?",
+                (1 if pinned else 0, now, user_id, chat_id),
+            )
+            updated = conn.execute(
+                "SELECT chat_id, user_id, title, mode, workspace_id, is_pinned, pinned_at, created_at, updated_at FROM chats WHERE chat_id = ?",
+                (chat_id,),
+            ).fetchone()
+        if updated is None:
+            return None
+        d = dict(updated)
+        d["is_pinned"] = bool(d.get("is_pinned"))
+        return d
+
+    def set_chat_workspace(
+        self,
+        user_id: str,
+        chat_id: str,
+        workspace_id: Optional[str],
+    ) -> Optional[dict[str, Any]]:
+        clean_ws = str(workspace_id).strip() if workspace_id and str(workspace_id).strip() else None
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT chat_id FROM chats WHERE user_id = ? AND chat_id = ?",
+                (user_id, chat_id),
+            ).fetchone()
+            if row is None:
+                return None
+            conn.execute(
+                "UPDATE chats SET workspace_id = ? WHERE user_id = ? AND chat_id = ?",
+                (clean_ws, user_id, chat_id),
+            )
+            updated = conn.execute(
+                "SELECT chat_id, user_id, title, mode, workspace_id, is_pinned, pinned_at, created_at, updated_at FROM chats WHERE chat_id = ?",
+                (chat_id,),
+            ).fetchone()
+        if updated is None:
+            return None
+        d = dict(updated)
+        d["is_pinned"] = bool(d.get("is_pinned"))
+        return d
+
+    def get_chat(self, chat_id: str, user_id: str) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM chats WHERE chat_id = ? AND user_id = ?",
+                (chat_id, user_id),
+            ).fetchone()
+            if row is None:
+                return None
+            items = conn.execute(
+                "SELECT item_id, seq, role, event_type, item_json, created_at FROM chat_items WHERE chat_id = ? ORDER BY seq ASC",
+                (chat_id,),
+            ).fetchall()
+        parsed_items = []
+        for it in items:
+            try:
+                payload = json.loads(str(it["item_json"]))
+            except Exception:
+                payload = {"raw": str(it["item_json"])}
+            parsed_items.append(
+                {
+                    "item_id": str(it["item_id"]),
+                    "seq": int(it["seq"]),
+                    "role": str(it["role"]),
+                    "event_type": str(it["event_type"]),
+                    "payload": payload,
+                    "created_at": str(it["created_at"]),
+                }
+            )
+        return {
+            "chat_id": str(row["chat_id"]),
+            "user_id": str(row["user_id"]),
+            "title": str(row["title"]),
+            "mode": str(row["mode"]),
+            "workspace_id": row["workspace_id"],
+            "is_pinned": bool(row["is_pinned"]) if "is_pinned" in row.keys() else False,
+            "pinned_at": row["pinned_at"] if "pinned_at" in row.keys() else None,
+            "run_state": json.loads(str(row["run_state_json"] or "{}")),
+            "history": json.loads(str(row["history_json"] or "[]")),
+            "items": parsed_items,
+            "created_at": str(row["created_at"]),
+            "updated_at": str(row["updated_at"]),
+        }
+
+    def append_item(
+        self,
+        chat_id: str,
+        *,
+        role: str,
+        event_type: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        """无损写入单条对话/工具/阶段/校验/出图事件 JSON。"""
+        iid = f"item_{uuid.uuid4().hex[:12]}"
+        now = _utc_now()
+        raw_json = json.dumps(payload, ensure_ascii=False)
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT COALESCE(MAX(seq), 0) AS max_seq FROM chat_items WHERE chat_id = ?",
+                (chat_id,),
+            ).fetchone()
+            seq = int(row["max_seq"]) + 1 if row else 1
+            conn.execute(
+                """
+                INSERT INTO chat_items(item_id, chat_id, seq, role, event_type, item_json, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (iid, chat_id, seq, role, event_type, raw_json, now),
+            )
+            conn.execute("UPDATE chats SET updated_at = ? WHERE chat_id = ?", (now, chat_id))
+        return {"item_id": iid, "seq": seq, "role": role, "event_type": event_type, "payload": payload, "created_at": now}
+
+    def update_chat_state(
+        self,
+        chat_id: str,
+        *,
+        title: Optional[str] = None,
+        mode: Optional[str] = None,
+        run_state: Optional[dict[str, Any]] = None,
+        history: Optional[list[Any]] = None,
+    ) -> None:
+        now = _utc_now()
+        with self._connect() as conn:
+            if title is not None:
+                conn.execute("UPDATE chats SET title = ?, updated_at = ? WHERE chat_id = ?", (title[:80], now, chat_id))
+            if mode is not None:
+                conn.execute("UPDATE chats SET mode = ?, updated_at = ? WHERE chat_id = ?", (mode, now, chat_id))
+            if run_state is not None:
+                conn.execute(
+                    "UPDATE chats SET run_state_json = ?, updated_at = ? WHERE chat_id = ?",
+                    (json.dumps(run_state, ensure_ascii=False), now, chat_id),
+                )
+            if history is not None:
+                # 只保存可安全 JSON 序列化的历史列表
+                safe_hist = json.loads(json.dumps(history, default=str, ensure_ascii=False))
+                conn.execute(
+                    "UPDATE chats SET history_json = ?, updated_at = ? WHERE chat_id = ?",
+                    (json.dumps(safe_hist, ensure_ascii=False), now, chat_id),
+                )
+
+    def delete_chat(self, chat_id: str, user_id: str) -> bool:
+        with self._connect() as conn:
+            cur = conn.execute("DELETE FROM chats WHERE chat_id = ? AND user_id = ?", (chat_id, user_id))
+            return cur.rowcount > 0
+
+    # ---------------- zrtagent 同款自定义模型配置 CRUD ----------------
+
+    def list_model_configs(self, user_id: str) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM model_configs
+                WHERE user_id = ?
+                ORDER BY is_default DESC, created_at ASC
+                """,
+                (user_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_model_config(self, user_id: str, config_id: str) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM model_configs WHERE user_id = ? AND config_id = ?",
+                (user_id, config_id),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def get_default_model_config(self, user_id: str) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM model_configs WHERE user_id = ? AND is_default = 1 LIMIT 1",
+                (user_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def create_model_config(
+        self,
+        user_id: str,
+        *,
+        name: str,
+        provider: str,
+        protocol: str,
+        base_url: str,
+        api_key: str,
+        model: str,
+        reasoning_effort: Optional[str],
+        context_window: int,
+    ) -> dict[str, Any]:
+        if not api_key.strip():
+            raise ValueError("新增模型配置必须填写 API Key。")
+        cid = f"mdl_{uuid.uuid4().hex[:12]}"
+        now = _utc_now()
+        is_first = 1 if not self.list_model_configs(user_id) else 0
+        with self._connect() as conn:
+            if is_first:
+                conn.execute("UPDATE model_configs SET is_default = 0 WHERE user_id = ?", (user_id,))
+            conn.execute(
+                """
+                INSERT INTO model_configs(
+                    config_id, user_id, name, provider, protocol, base_url,
+                    api_key, model, reasoning_effort, context_window, is_default, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    cid,
+                    user_id,
+                    name.strip(),
+                    provider.strip() or "自定义",
+                    protocol,
+                    base_url.strip(),
+                    api_key.strip(),
+                    model.strip(),
+                    reasoning_effort.strip() if reasoning_effort and reasoning_effort.strip() else None,
+                    int(context_window),
+                    is_first,
+                    now,
+                ),
+            )
+        rec = self.get_model_config(user_id, cid)
+        assert rec is not None
+        return rec
+
+    def update_model_config(
+        self,
+        user_id: str,
+        config_id: str,
+        *,
+        name: str,
+        provider: str,
+        protocol: str,
+        base_url: str,
+        api_key: str,
+        model: str,
+        reasoning_effort: Optional[str],
+        context_window: int,
+    ) -> Optional[dict[str, Any]]:
+        existing = self.get_model_config(user_id, config_id)
+        if existing is None:
+            return None
+        new_key = api_key.strip() if api_key.strip() else str(existing["api_key"])
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE model_configs
+                SET name = ?, provider = ?, protocol = ?, base_url = ?, api_key = ?,
+                    model = ?, reasoning_effort = ?, context_window = ?
+                WHERE user_id = ? AND config_id = ?
+                """,
+                (
+                    name.strip(),
+                    provider.strip() or "自定义",
+                    protocol,
+                    base_url.strip(),
+                    new_key,
+                    model.strip(),
+                    reasoning_effort.strip() if reasoning_effort and reasoning_effort.strip() else None,
+                    int(context_window),
+                    user_id,
+                    config_id,
+                ),
+            )
+        return self.get_model_config(user_id, config_id)
+
+    def delete_model_config(self, user_id: str, config_id: str) -> bool:
+        existing = self.get_model_config(user_id, config_id)
+        if existing is None:
+            return False
+        was_default = bool(existing["is_default"])
+        with self._connect() as conn:
+            conn.execute("DELETE FROM model_configs WHERE user_id = ? AND config_id = ?", (user_id, config_id))
+            if was_default:
+                nxt = conn.execute(
+                    "SELECT config_id FROM model_configs WHERE user_id = ? ORDER BY created_at ASC LIMIT 1",
+                    (user_id,),
+                ).fetchone()
+                if nxt:
+                    conn.execute("UPDATE model_configs SET is_default = 1 WHERE config_id = ?", (nxt["config_id"],))
+        return True
+
+    def set_default_model_config(self, user_id: str, config_id: str) -> bool:
+        if self.get_model_config(user_id, config_id) is None:
+            return False
+        with self._connect() as conn:
+            conn.execute("UPDATE model_configs SET is_default = 0 WHERE user_id = ?", (user_id,))
+            conn.execute(
+                "UPDATE model_configs SET is_default = 1 WHERE user_id = ? AND config_id = ?",
+                (user_id, config_id),
+            )
+        return True
+
+    # ---------------- 全局默认与多项目工作区权限管理 ----------------
+
+    def get_default_permission_mode(self, user_id: str) -> str:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT default_permission_mode FROM user_settings WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+        if row is None:
+            return "default"
+        val = str(row["default_permission_mode"] or "default").strip().lower()
+        return val if val in ("request_review", "default", "auto", "turbo") else "default"
+
+    def set_default_permission_mode(self, user_id: str, mode: str) -> str:
+        clean = str(mode or "").strip().lower()
+        if clean not in ("request_review", "default", "auto", "turbo"):
+            raise ValueError(f"不支持的全局权限模式：{mode!r}")
+        now = _utc_now()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO user_settings(user_id, default_permission_mode, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    default_permission_mode = excluded.default_permission_mode,
+                    updated_at = excluded.updated_at
+                """,
+                (user_id, clean, now),
+            )
+        return clean
+
+    def _enrich_workspace_row(self, row_dict: dict[str, Any], default_mode: str) -> dict[str, Any]:
+        raw = row_dict.get("permission_mode")
+        clean_override = str(raw).strip().lower() if raw is not None and str(raw).strip() else None
+        if clean_override not in ("request_review", "default", "auto", "turbo"):
+            clean_override = None
+        enriched = dict(row_dict)
+        enriched["is_active"] = bool(enriched.get("is_active"))
+        enriched["is_pinned"] = bool(enriched.get("is_pinned"))
+        enriched["pinned_at"] = enriched.get("pinned_at") or None
+        enriched["permission_mode"] = clean_override
+        enriched["effective_permission_mode"] = clean_override or default_mode
+        enriched["permission_source"] = "workspace" if clean_override is not None else "settings"
+        enriched["default_permission_mode"] = default_mode
+        return enriched
+
+    def list_workspaces(self, user_id: str) -> list[dict[str, Any]]:
+        default_mode = self.get_default_permission_mode(user_id)
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM workspaces WHERE user_id = ? ORDER BY is_pinned DESC, pinned_at DESC, is_active DESC, created_at ASC",
+                (user_id,),
+            ).fetchall()
+        return [self._enrich_workspace_row(dict(r), default_mode) for r in rows]
+
+    def get_workspace(self, user_id: str, workspace_id: str) -> Optional[dict[str, Any]]:
+        default_mode = self.get_default_permission_mode(user_id)
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM workspaces WHERE user_id = ? AND workspace_id = ?",
+                (user_id, workspace_id),
+            ).fetchone()
+        return self._enrich_workspace_row(dict(row), default_mode) if row else None
+
+    def set_workspace_pinned(
+        self,
+        user_id: str,
+        workspace_id: str,
+        pinned: bool,
+    ) -> Optional[dict[str, Any]]:
+        default_mode = self.get_default_permission_mode(user_id)
+        now = _utc_now() if pinned else None
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT workspace_id FROM workspaces WHERE user_id = ? AND workspace_id = ?",
+                (user_id, workspace_id),
+            ).fetchone()
+            if row is None:
+                return None
+            conn.execute(
+                "UPDATE workspaces SET is_pinned = ?, pinned_at = ? WHERE user_id = ? AND workspace_id = ?",
+                (1 if pinned else 0, now, user_id, workspace_id),
+            )
+            updated = conn.execute(
+                "SELECT * FROM workspaces WHERE workspace_id = ?",
+                (workspace_id,),
+            ).fetchone()
+        return self._enrich_workspace_row(dict(updated), default_mode) if updated else None
+
+    def get_active_workspace(self, user_id: str) -> Optional[dict[str, Any]]:
+        default_mode = self.get_default_permission_mode(user_id)
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM workspaces WHERE user_id = ? AND is_active = 1 LIMIT 1",
+                (user_id,),
+            ).fetchone()
+        return self._enrich_workspace_row(dict(row), default_mode) if row else None
+
+    def set_workspace_permission_mode(
+        self,
+        user_id: str,
+        workspace_id: str,
+        mode: Optional[str],
+    ) -> Optional[dict[str, Any]]:
+        clean: Optional[str] = None
+        if mode is not None and str(mode).strip() != "":
+            cand = str(mode).strip().lower()
+            if cand not in ("request_review", "default", "auto", "turbo"):
+                raise ValueError(f"不支持的项目权限模式：{mode!r}")
+            clean = cand
+        default_mode = self.get_default_permission_mode(user_id)
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT workspace_id FROM workspaces WHERE user_id = ? AND workspace_id = ?",
+                (user_id, workspace_id),
+            ).fetchone()
+            if row is None:
+                return None
+            conn.execute(
+                "UPDATE workspaces SET permission_mode = ? WHERE user_id = ? AND workspace_id = ?",
+                (clean, user_id, workspace_id),
+            )
+            updated = conn.execute(
+                "SELECT * FROM workspaces WHERE workspace_id = ?",
+                (workspace_id,),
+            ).fetchone()
+        return self._enrich_workspace_row(dict(updated), default_mode) if updated else None
+
+    def register_workspace(self, user_id: str, *, name: str, root_path: str, activate: bool = True) -> dict[str, Any]:
+        resolved = str(Path(root_path).resolve())
+        default_mode = self.get_default_permission_mode(user_id)
+        with self._connect() as conn:
+            dup = conn.execute(
+                "SELECT * FROM workspaces WHERE user_id = ? AND root_path = ?",
+                (user_id, resolved),
+            ).fetchone()
+            if dup is not None:
+                if activate:
+                    conn.execute("UPDATE workspaces SET is_active = 0 WHERE user_id = ?", (user_id,))
+                    conn.execute("UPDATE workspaces SET is_active = 1 WHERE workspace_id = ?", (dup["workspace_id"],))
+                    dup = conn.execute("SELECT * FROM workspaces WHERE workspace_id = ?", (dup["workspace_id"],)).fetchone()
+                return self._enrich_workspace_row(dict(dup), default_mode)  # type: ignore[arg-type]
+
+            wid = f"ws_{uuid.uuid4().hex[:12]}"
+            now = _utc_now()
+            if activate:
+                conn.execute("UPDATE workspaces SET is_active = 0 WHERE user_id = ?", (user_id,))
+            conn.execute(
+                """
+                INSERT INTO workspaces(workspace_id, user_id, name, root_path, is_active, permission_mode, created_at)
+                VALUES (?, ?, ?, ?, ?, NULL, ?)
+                """,
+                (wid, user_id, name.strip() or Path(resolved).name, resolved, 1 if activate else 0, now),
+            )
+            row = conn.execute("SELECT * FROM workspaces WHERE workspace_id = ?", (wid,)).fetchone()
+        assert row is not None
+        return self._enrich_workspace_row(dict(row), default_mode)
+
+    def activate_workspace(self, user_id: str, workspace_id: str) -> Optional[dict[str, Any]]:
+        default_mode = self.get_default_permission_mode(user_id)
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM workspaces WHERE user_id = ? AND workspace_id = ?",
+                (user_id, workspace_id),
+            ).fetchone()
+            if row is None:
+                return None
+            conn.execute("UPDATE workspaces SET is_active = 0 WHERE user_id = ?", (user_id,))
+            conn.execute("UPDATE workspaces SET is_active = 1 WHERE workspace_id = ?", (workspace_id,))
+            updated = conn.execute("SELECT * FROM workspaces WHERE workspace_id = ?", (workspace_id,)).fetchone()
+        return self._enrich_workspace_row(dict(updated), default_mode) if updated else None
+
+    def detach_workspace(self, user_id: str, workspace_id: str) -> bool:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT is_active FROM workspaces WHERE user_id = ? AND workspace_id = ?",
+                (user_id, workspace_id),
+            ).fetchone()
+            if row is None:
+                return False
+            was_active = bool(row["is_active"])
+            conn.execute(
+                "UPDATE chats SET workspace_id = NULL WHERE user_id = ? AND workspace_id = ?",
+                (user_id, workspace_id),
+            )
+            conn.execute("DELETE FROM workspaces WHERE user_id = ? AND workspace_id = ?", (user_id, workspace_id))
+            if was_active:
+                nxt = conn.execute(
+                    "SELECT workspace_id FROM workspaces WHERE user_id = ? ORDER BY is_pinned DESC, pinned_at DESC, created_at ASC LIMIT 1",
+                    (user_id,),
+                ).fetchone()
+                if nxt:
+                    conn.execute("UPDATE workspaces SET is_active = 1 WHERE workspace_id = ?", (nxt["workspace_id"],))
+        return True

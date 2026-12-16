@@ -1,0 +1,2931 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DynOpt-Master 科研工作台</title>
+  <link rel="icon" type="image/png" sizes="64x64" href="/static/logos/favicon.png" />
+  <link rel="stylesheet" href="/static/vendor/katex/katex.min.css" />
+  <script src="/static/vendor/katex/katex.min.js"></script>
+  <script src="/static/vendor/katex/auto-render.min.js"></script>
+  <style>
+    :root {
+      --bg: #f4f3ef;
+      --surface: #ffffff;
+      --surface-alt: #f9f8f5;
+      --ink: #17202a;
+      --muted: #5c6773;
+      --faint: #8b95a1;
+      --border: #e1dfd7;
+      --border-strong: #ccc8bc;
+      --accent: #1d4ed8;
+      --accent-hover: #1e40af;
+      --accent-soft: #e8efff;
+      --ok: #0f766e;
+      --ok-soft: #e6f6f4;
+      --warn: #b45309;
+      --warn-soft: #fef3c7;
+      --err: #b91c1c;
+      --err-soft: #fee2e2;
+      --term-bg: #11161f;
+      --term-fg: #e2e8f0;
+      --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+      --sans: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; height: 100%;
+      font-family: var(--sans); background: var(--bg); color: var(--ink);
+      font-size: 13.5px; line-height: 1.55;
+    }
+    button, input, textarea, select { font-family: inherit; font-size: 13.5px; }
+    button {
+      cursor: pointer; border: 1px solid var(--border-strong); background: var(--surface);
+      color: var(--ink); border-radius: 7px; padding: 6px 11px; transition: background .14s, border-color .14s;
+      white-space: nowrap;
+    }
+    button:hover:not(:disabled) { background: var(--surface-alt); border-color: #b7b3a5; }
+    button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+    button.primary:hover:not(:disabled) { background: var(--accent-hover); }
+    button.danger { background: var(--err); color: #fff; border-color: var(--err); }
+    button.ok { background: var(--ok); color: #fff; border-color: var(--ok); }
+    button.sm { padding: 3px 8px; font-size: 12px; border-radius: 6px; }
+    button:disabled { opacity: .55; cursor: not-allowed; }
+    .mono { font-family: var(--mono); font-size: 12px; }
+    .hidden { display: none !important; }
+    .badge {
+      display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 99px;
+      font-size: 11px; font-weight: 600; border: 1px solid var(--border); background: var(--surface-alt); color: var(--muted);
+    }
+    .badge.ok { background: var(--ok-soft); color: var(--ok); border-color: #99f6e4; }
+    .badge.warn { background: var(--warn-soft); color: var(--warn); border-color: #fde68a; }
+    .badge.accent { background: var(--accent-soft); color: var(--accent); border-color: #bfdbfe; }
+    .badge.err { background: var(--err-soft); color: var(--err); border-color: #fecaca; }
+
+    /* Auth Gate */
+    #authScreen {
+      position: fixed; inset: 0; background: var(--bg);
+      display: flex; align-items: center; justify-content: center; z-index: 90;
+    }
+    .auth-card {
+      width: 400px; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; padding: 28px; box-shadow: 0 12px 32px rgba(23,32,42,.08);
+    }
+    .auth-title { font-size: 20px; font-weight: 700; margin: 0 0 6px; }
+    .auth-sub { color: var(--muted); font-size: 12.5px; margin: 0 0 18px; }
+    .field { margin-bottom: 11px; }
+    .field label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+    .field input, .field select, .field textarea {
+      width: 100%; padding: 8px 10px; border: 1px solid var(--border-strong);
+      border-radius: 7px; background: var(--surface); color: var(--ink); outline: none;
+    }
+    .field input:focus, .field select:focus, .field textarea:focus {
+      border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft);
+    }
+    .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .auth-actions { display: flex; gap: 10px; margin-top: 14px; }
+    .auth-actions button { flex: 1; padding: 9px; font-weight: 600; }
+    .auth-err { color: var(--err); font-size: 12.5px; margin-top: 10px; min-height: 18px; }
+
+    /* 3-Column IDE Shell (Flexbox): Left Rail (collapsible) | Main Stage (always flex:1) | Right Project Workspace (collapsible) */
+    #appShell {
+      display: none; height: 100vh; width: 100vw; overflow: hidden;
+    }
+    #appShell.ready { display: flex; flex-direction: row; }
+    #appShell.left-hidden #leftRail { display: none; }
+    #appShell.right-hidden #fileRail { display: none; }
+
+    /* Left Rail */
+    aside.left-rail {
+      width: 248px; flex-shrink: 0;
+      background: var(--surface); border-right: 1px solid var(--border);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .brand { padding: 13px 14px 10px; border-bottom: 1px solid var(--border); }
+    .brand-name { font-weight: 700; font-size: 15.5px; display: flex; justify-content: space-between; align-items: center; }
+    .brand-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .nav-tabs {
+      display: flex; flex-direction: column; gap: 2px; padding: 8px;
+      border-bottom: 1px solid var(--border); max-height: 330px; overflow-y: auto;
+    }
+    .nav-btn {
+      text-align: left; border: none; background: transparent; padding: 6px 9px;
+      border-radius: 7px; font-weight: 500; color: var(--muted); font-size: 13px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .nav-btn:hover { background: var(--surface-alt); color: var(--ink); }
+    .nav-btn.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+    .chat-header {
+      padding: 8px 11px 4px; display: flex; justify-content: space-between; align-items: center;
+      font-size: 11.5px; font-weight: 700; color: var(--muted);
+    }
+    .chat-list { flex: 1; overflow-y: auto; padding: 0 8px 8px; display: flex; flex-direction: column; gap: 3px; }
+    .chat-row {
+      display: flex; align-items: center; gap: 5px; padding: 7px 8px;
+      border-radius: 7px; cursor: pointer; border: 1px solid transparent;
+    }
+    .chat-row:hover { background: var(--surface-alt); }
+    .chat-row.active { background: var(--accent-soft); border-color: #c7d9ff; }
+    .chat-row-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+    .chat-del { border: none; background: transparent; color: var(--muted); padding: 1px 5px; font-size: 12px; }
+    .chat-del:hover { color: var(--err); background: var(--err-soft); }
+    .user-bar {
+      padding: 9px 11px; border-top: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; font-size: 12px;
+    }
+
+    /* Right Project Workspace & File Tree Sidebar */
+    aside.file-rail {
+      width: 268px; flex-shrink: 0;
+      background: var(--surface-alt); border-left: 1px solid var(--border);
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .ws-box { padding: 10px 10px 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
+    .ws-title { font-size: 11.5px; font-weight: 700; color: var(--muted); margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+    .ws-select { width: 100%; padding: 5px 7px; border: 1px solid var(--border-strong); border-radius: 6px; font-size: 12px; margin-bottom: 6px; background: var(--surface-alt); }
+    .ws-btns { display: flex; gap: 5px; }
+    .ws-btns button { flex: 1; font-size: 11.5px; padding: 4px 6px; }
+    .tree-bar {
+      padding: 6px 10px; border-bottom: 1px solid var(--border); font-size: 11.5px;
+      display: flex; justify-content: space-between; align-items: center; gap: 4px; color: var(--muted);
+    }
+    .tree-list { flex: 1; overflow-y: auto; padding: 6px; }
+    .tree-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 5px 7px; border-radius: 6px; cursor: pointer; font-size: 12.5px;
+    }
+    .tree-item:hover { background: #eae8df; }
+    .tree-item.dir { font-weight: 600; color: #1e3a8a; }
+    .tree-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+
+    /* Main Workspace */
+    main { flex: 1; display: flex; flex-direction: column; height: 100vh; overflow: hidden; min-width: 0; }
+    .ide-chrome {
+      height: 36px; flex-shrink: 0; background: var(--surface-alt); border-bottom: 1px solid var(--border);
+      padding: 0 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .ide-chrome-mid {
+      font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      flex: 1; text-align: center;
+    }
+    .panel { display: none; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+    .panel.active { display: flex; }
+    .topbar {
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      padding: 9px 16px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+    }
+    .topbar h2 { margin: 0; font-size: 14.5px; font-weight: 700; }
+    .topbar-right { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .mode-switch {
+      display: inline-flex; background: var(--surface-alt); padding: 2px;
+      border-radius: 7px; border: 1px solid var(--border);
+    }
+    .mode-switch button { border: none; background: transparent; padding: 4px 9px; font-size: 12px; color: var(--muted); }
+    .mode-switch button.active { background: var(--surface); color: var(--accent); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+    .model-pick {
+      padding: 5px 8px; border: 1px solid var(--border-strong); border-radius: 7px;
+      background: var(--surface-alt); font-size: 12px; max-width: 210px;
+    }
+
+    /* Chat Stream */
+    .messages { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 10px; }
+    .msg {
+      max-width: 900px; border-radius: 10px; padding: 11px 14px; border: 1px solid var(--border);
+      background: var(--surface); white-space: pre-wrap; word-break: break-word;
+    }
+    .msg.user { align-self: flex-end; background: #1e3a8a; color: #fff; border-color: #1e3a8a; }
+    .msg.assistant { align-self: flex-start; width: 100%; }
+    .msg-meta { font-size: 11px; font-weight: 600; color: var(--muted); margin-bottom: 4px; display: flex; justify-content: space-between; }
+    .msg.user .msg-meta { color: #c7d9ff; }
+    .msg-imgs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .msg-imgs img { max-height: 150px; max-width: 220px; border-radius: 6px; border: 1px solid rgba(255,255,255,.3); background: #fff; }
+    .msg-body .katex, .think-body .katex { white-space: normal; font-size: 1.04em; }
+    .msg-body .katex-display, .think-body .katex-display {
+      display: block; margin: 10px 0; padding: 9px 14px;
+      background: var(--surface-alt); border: 1px solid #eceae2; border-radius: 8px;
+      overflow-x: auto; overflow-y: hidden; white-space: normal;
+    }
+    .msg-body pre.code-block, .think-body pre.code-block {
+      margin: 8px 0; padding: 10px 12px; border-radius: 8px;
+      background: #141923; color: #e2e8f0; font-family: var(--mono); font-size: 12px;
+      overflow-x: auto; white-space: pre; line-height: 1.5;
+    }
+    .msg-body code.inline-code, .think-body code.inline-code {
+      font-family: var(--mono); font-size: 12px; background: #f1efe8;
+      color: #1e3a8a; padding: 1px 5px; border-radius: 4px;
+    }
+    .event-card {
+      max-width: 900px; border-radius: 8px; padding: 7px 11px; font-size: 12px;
+      border-left: 3px solid var(--accent); background: var(--surface);
+      border-top: 1px solid var(--border); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border);
+      white-space: pre-wrap; word-break: break-word;
+    }
+    .event-card.tool { border-left-color: #475569; font-family: var(--mono); font-size: 11.5px; }
+    .event-card.guardrail { border-left-color: var(--err); background: var(--err-soft); color: #7f1d1d; }
+    .event-card.handoff { border-left-color: var(--ok); background: var(--ok-soft); color: #134e4a; }
+    .event-card.approval { border-left-color: var(--warn); background: var(--warn-soft); color: #78350f; }
+    .event-card.thinking { border-left-color: #7c3aed; background: #faf5ff; color: #4c1d95; font-size: 12px; }
+    details.process-fold {
+      max-width: 900px; border: 1px solid var(--border); border-radius: 9px;
+      background: var(--surface-alt); overflow: hidden;
+    }
+    details.process-fold summary {
+      cursor: pointer; list-style: none; padding: 7px 12px; font-size: 12px;
+      color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      user-select: none;
+    }
+    details.process-fold summary::-webkit-details-marker { display: none; }
+    details.process-fold summary::before { content: "▸"; font-size: 11px; color: var(--faint); margin-right: 4px; }
+    details.process-fold[open] summary::before { content: "▾"; }
+    details.process-fold summary:hover { background: #f1efe8; color: var(--ink); }
+    .process-head-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; font-weight: 600; }
+    .process-latest {
+      font-family: var(--mono); font-size: 11px; font-weight: 400; color: var(--faint);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 440px;
+    }
+    .process-body {
+      padding: 8px 10px 10px; border-top: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 6px; background: var(--surface);
+    }
+    .process-body .event-card { max-width: none; }
+    details.think-fold {
+      margin-bottom: 8px; border: 1px dashed #d8b4fe; border-radius: 8px; background: #faf5ff;
+    }
+    details.think-fold summary {
+      cursor: pointer; list-style: none; padding: 5px 10px; font-size: 11.5px; color: #6d28d9;
+      font-weight: 600; user-select: none;
+    }
+    details.think-fold summary::-webkit-details-marker { display: none; }
+    .think-body {
+      padding: 6px 10px 8px; border-top: 1px dashed #e9d5ff; font-size: 12px;
+      color: #4c1d95; white-space: pre-wrap; word-break: break-word;
+    }
+    .messages.hide-process details.process-fold,
+    .messages.hide-process details.think-fold { display: none !important; }
+    button.toggle-on { background: var(--accent-soft); color: var(--accent); border-color: #93c5fd; font-weight: 600; }
+
+    /* Composer + Slash Popover + Image Strip */
+    .composer-wrap {
+      position: relative; background: var(--surface); border-top: 1px solid var(--border); padding: 10px 16px 12px;
+    }
+    #slashPopover {
+      position: absolute; left: 16px; right: 16px; bottom: 100%; margin-bottom: 6px;
+      max-height: 280px; overflow-y: auto; background: var(--surface);
+      border: 1px solid var(--border-strong); border-radius: 10px;
+      box-shadow: 0 12px 30px rgba(15,23,42,.14); z-index: 40; display: none;
+    }
+    #slashPopover.open { display: block; }
+    .slash-head {
+      padding: 6px 12px; font-size: 11.5px; color: var(--muted); background: var(--surface-alt);
+      border-bottom: 1px solid var(--border); display: flex; justify-content: space-between;
+    }
+    .slash-row {
+      padding: 7px 12px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      border-bottom: 1px solid #f1efe8;
+    }
+    .slash-row:hover, .slash-row.active { background: var(--accent-soft); }
+    .slash-cmd { font-family: var(--mono); font-weight: 700; font-size: 12.5px; color: var(--accent); }
+    .slash-desc { font-size: 12px; color: var(--muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .pending-imgs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+    .pending-img-chip {
+      position: relative; border: 1px solid var(--border-strong); border-radius: 7px; padding: 3px; background: var(--surface-alt);
+    }
+    .pending-img-chip img { height: 54px; width: 72px; object-fit: cover; border-radius: 4px; display: block; }
+    .pending-img-chip button {
+      position: absolute; top: -6px; right: -6px; width: 19px; height: 19px; padding: 0; border-radius: 50%;
+      background: var(--err); color: #fff; border: none; font-size: 11px; line-height: 19px;
+    }
+    .composer-card {
+      border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface);
+      padding: 8px 10px 6px; transition: border-color .14s, box-shadow .14s;
+    }
+    .composer-card:focus-within { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+    .composer-card textarea {
+      width: 100%; resize: none; min-height: 44px; max-height: 140px;
+      padding: 4px 6px 6px; border: none; background: transparent; outline: none; display: block;
+    }
+    .composer-bar {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding-top: 4px; border-top: 1px solid #f1efe8;
+    }
+    .composer-bar-left { display: flex; align-items: center; gap: 4px; min-width: 0; }
+    .composer-plus-btn {
+      width: 28px; height: 28px; padding: 0; border: none; background: transparent;
+      border-radius: 8px; font-size: 18px; line-height: 28px; color: var(--muted);
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .composer-plus-btn:hover { background: var(--surface-alt); color: var(--ink); }
+    .composer-model-btn {
+      border: none; background: transparent; padding: 4px 9px; border-radius: 8px;
+      display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink);
+      max-width: 440px;
+    }
+    .composer-model-btn:hover, .composer-model-btn.open { background: var(--surface-alt); }
+    .cm-name { font-weight: 500; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cm-muted { color: var(--muted); font-weight: 400; font-size: 12.5px; }
+    .cm-sep { color: var(--faint); font-size: 11px; }
+    .cm-chevron { color: var(--muted); font-size: 11px; margin-left: 1px; }
+
+    /* Two-Pane Floating Model / Effort / Context Picker (Screenshot Style) */
+    #modelPickerPopover {
+      position: absolute; left: 16px; bottom: calc(100% + 6px); z-index: 50;
+      display: none; align-items: flex-start; gap: 8px;
+    }
+    #modelPickerPopover.open { display: flex; }
+    .mp-pane {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+      box-shadow: 0 14px 36px rgba(15,23,42,.14); overflow: hidden;
+    }
+    .mp-left { width: 316px; max-width: 46vw; }
+    .mp-right { width: 248px; max-width: 40vw; }
+    .mp-head {
+      padding: 10px 14px 6px; font-size: 12px; font-weight: 600; color: var(--muted);
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .mp-info {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--border-strong);
+      font-size: 10.5px; color: var(--muted); cursor: help;
+    }
+    .mp-list { max-height: 290px; overflow-y: auto; padding: 2px 6px 6px; }
+    .mp-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 10px; border-radius: 9px; cursor: pointer; font-size: 13px; color: var(--ink);
+    }
+    .mp-row:hover, .mp-row.hovering { background: var(--surface-alt); }
+    .mp-row.selected { background: #f3f5fb; }
+    .mp-row-main { display: flex; align-items: baseline; gap: 6px; min-width: 0; flex: 1; }
+    .mp-row-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mp-row-meta { font-size: 12px; color: var(--muted); white-space: nowrap; }
+    .mp-row-right { color: var(--muted); font-size: 13px; flex-shrink: 0; }
+    .mp-row.selected .mp-row-right { color: var(--ink); font-weight: 700; }
+    .mp-footer {
+      border-top: 1px solid var(--border); padding: 6px;
+    }
+    .mp-footer-btn {
+      width: 100%; border: none; background: transparent; border-radius: 8px;
+      padding: 7px 10px; display: flex; justify-content: space-between; align-items: center;
+      color: var(--ink); font-size: 12.5px;
+    }
+    .mp-footer-btn:hover { background: var(--surface-alt); }
+    .mp-divider { border-top: 1px solid var(--border); margin: 4px 0; }
+    .mp-ctx-grid {
+      display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 12px 10px;
+    }
+    .mp-ctx-chip {
+      padding: 4px 9px; border-radius: 7px; border: 1px solid var(--border-strong);
+      background: var(--surface); font-size: 12px; color: var(--ink); cursor: pointer;
+    }
+    .mp-ctx-chip:hover { background: var(--surface-alt); }
+    .mp-ctx-chip.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+    .mp-doc-note {
+      padding: 7px 12px 10px; font-size: 11px; line-height: 1.45; color: var(--muted);
+      background: var(--surface-alt); border-top: 1px solid var(--border);
+    }
+
+    /* K/M Context Input in Model Form */
+    .ctx-unit-row { display: flex; gap: 6px; align-items: center; }
+    .ctx-unit-row input { flex: 1; }
+    .ctx-unit-row select { width: 72px; flex-shrink: 0; }
+    .ctx-chip-row { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
+    .ctx-chip-row button { padding: 2px 7px; font-size: 11.5px; border-radius: 6px; }
+    .cap-hint-box {
+      font-size: 11.5px; color: var(--muted); background: var(--surface-alt);
+      border: 1px solid var(--border); border-radius: 7px; padding: 7px 10px; margin-bottom: 10px;
+      line-height: 1.45;
+    }
+
+    /* Content Grids & Cards */
+    .scroll-body { flex: 1; overflow-y: auto; padding: 16px 20px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 13px; }
+    .split-2 { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 14px; height: 100%; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 15px;
+    }
+    .card h3 { margin: 0 0 8px; font-size: 14px; }
+    .thumb-grid { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+    .thumb-box { border: 1px solid var(--border); border-radius: 8px; padding: 6px; background: var(--surface-alt); width: 210px; }
+    .thumb-box img { width: 100%; height: 130px; object-fit: contain; background: #fff; border-radius: 4px; }
+    .thumb-cap { font-size: 11px; color: var(--muted); margin-top: 4px; word-break: break-all; }
+
+    /* Terminal Console */
+    .term-wrap { flex: 1; display: flex; flex-direction: column; overflow: hidden; padding: 14px 18px; gap: 10px; }
+    .term-screen {
+      flex: 1; background: var(--term-bg); color: var(--term-fg); border-radius: 10px;
+      padding: 14px; font-family: var(--mono); font-size: 12.5px; overflow-y: auto; white-space: pre-wrap; word-break: break-word;
+    }
+    .term-cmd-line { color: #60a5fa; font-weight: 700; margin-top: 8px; }
+    .term-err { color: #f87171; }
+    .term-input-row { display: flex; gap: 8px; align-items: center; }
+    .term-input-row input {
+      flex: 1; padding: 9px 11px; border: 1px solid var(--border-strong); border-radius: 8px;
+      font-family: var(--mono); background: var(--surface);
+    }
+
+    /* Browser */
+    .browser-bar {
+      padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--border);
+      display: flex; gap: 7px; align-items: center;
+    }
+    .browser-bar input {
+      flex: 1; padding: 7px 11px; border: 1px solid var(--border-strong); border-radius: 7px;
+      font-family: var(--mono); font-size: 12.5px;
+    }
+    .browser-stage { flex: 1; display: grid; grid-template-columns: 1.25fr 1fr; gap: 12px; padding: 12px 16px; overflow: hidden; }
+    .browser-pane {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .browser-pane-head {
+      padding: 7px 12px; background: var(--surface-alt); border-bottom: 1px solid var(--border);
+      font-size: 12px; font-weight: 600; display: flex; justify-content: space-between; align-items: center;
+    }
+
+    /* Dropzone & Tables */
+    .dropzone {
+      border: 2px dashed #b6b3a6; border-radius: 10px; padding: 20px; text-align: center;
+      background: var(--surface); cursor: pointer; margin-bottom: 14px;
+    }
+    .dropzone.dragover { border-color: var(--accent); background: var(--accent-soft); }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; background: var(--surface); }
+    th, td { border-bottom: 1px solid var(--border); padding: 7px 9px; text-align: left; }
+    th { background: var(--surface-alt); font-weight: 600; color: var(--muted); font-size: 11.5px; }
+
+    /* Preset Chips */
+    .preset-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+
+    /* Modals */
+    .modal-mask {
+      position: fixed; inset: 0; background: rgba(15,23,42,.45);
+      display: none; align-items: center; justify-content: center; z-index: 80;
+    }
+    .modal-mask.open { display: flex; }
+    .modal-box {
+      width: 480px; max-width: 94vw; background: var(--surface); border-radius: 12px; padding: 20px;
+      border: 1px solid var(--border); box-shadow: 0 18px 40px rgba(0,0,0,.22);
+    }
+    .modal-box.wide { width: 620px; max-width: 95vw; }
+    .modal-box pre {
+      background: var(--surface-alt); border: 1px solid var(--border); border-radius: 8px;
+      padding: 9px; max-height: 170px; overflow: auto; font-family: var(--mono); font-size: 12px;
+    }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+    .path-input-row { display: flex; gap: 6px; align-items: center; }
+    .path-input-row input { flex: 1; }
+    .dir-browser {
+      border: 1px solid var(--border); border-radius: 9px; background: var(--surface-alt);
+      margin-top: 8px; overflow: hidden;
+    }
+    .dir-shortcuts {
+      padding: 7px 9px; border-bottom: 1px solid var(--border); background: var(--surface);
+      display: flex; flex-wrap: wrap; gap: 5px; align-items: center;
+    }
+    .dir-nav {
+      padding: 6px 9px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px;
+    }
+    .dir-nav-path {
+      flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      color: var(--ink); font-family: var(--mono); font-size: 11.5px;
+    }
+    .dir-list {
+      max-height: 210px; overflow-y: auto; background: var(--surface); padding: 4px 6px;
+    }
+    .dir-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 12.5px;
+    }
+    .dir-row:hover { background: var(--surface-alt); }
+    .dir-row.selected { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+    .dir-row-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <!-- Auth Gate -->
+  <div id="authScreen">
+    <div class="auth-card">
+      <h1 class="auth-title">DynOpt-Master Workbench</h1>
+      <p class="auth-sub">科研工作台</p>
+      <div class="field"><label>研究员账号</label><input id="authUser" type="text" placeholder="输入用户名（至少 2 位）" autocomplete="username" /></div>
+      <div class="field"><label>登录密码</label><input id="authPass" type="password" placeholder="输入密码（至少 4 位）" autocomplete="current-password" /></div>
+      <div class="auth-actions">
+        <button class="primary" onclick="doAuth('login')">登录工作台</button>
+        <button onclick="doAuth('register')">注册新账号</button>
+      </div>
+      <div id="authErr" class="auth-err"></div>
+    </div>
+  </div>
+
+  <!-- Main IDE Workbench -->
+  <div id="appShell">
+    <!-- Column 1: Left Navigation + Chat Sessions (collapsible) -->
+    <aside id="leftRail" class="left-rail">
+      <div class="brand">
+        <div class="brand-name">
+          <span>DynOpt-Master</span>
+          <button class="sm" title="收起左侧导航栏" onclick="toggleLeftRail()">◀ 收起</button>
+        </div>
+        <div class="brand-sub">Scientific Agent IDE · :8002</div>
+      </div>
+
+      <div class="nav-tabs">
+        <button class="nav-btn active" data-tab="workbench" onclick="switchTab('workbench')"><span>科研对话工作台</span><span class="badge accent" id="pillMode">Chat</span></button>
+        <button class="nav-btn" data-tab="models" onclick="switchTab('models')"><span>模型调配 (zrtagent)</span><span class="badge" id="pillModels">0</span></button>
+        <button class="nav-btn" data-tab="skills" onclick="switchTab('skills')"><span>本地技能 (.agents)</span><span class="badge ok" id="pillSkills">0</span></button>
+        <button class="nav-btn" data-tab="files" onclick="switchTab('files')"><span>代码与文件编辑器</span><span class="badge" id="pillWsName">项目</span></button>
+        <button class="nav-btn" data-tab="terminal" onclick="switchTab('terminal')"><span>控制终端 Terminal</span><span class="badge">PS</span></button>
+        <button class="nav-btn" data-tab="browser" onclick="switchTab('browser')"><span>内置浏览器</span><span class="badge">Web</span></button>
+        <button class="nav-btn" data-tab="plugins" onclick="switchTab('plugins')"><span>外接 Agent 插件</span><span class="badge" id="pillPlugins">6</span></button>
+        <button class="nav-btn" data-tab="runs" onclick="switchTab('runs')"><span>实验曲线与产物</span><span class="badge" id="pillRuns">0</span></button>
+        <button class="nav-btn" data-tab="papers" onclick="switchTab('papers')"><span>框架图与论文 PDF</span><span class="badge" id="pillPapers">0</span></button>
+        <button class="nav-btn" data-tab="rag" onclick="switchTab('rag')"><span>文献 RAG 上传</span><span class="badge" id="pillDocs">0</span></button>
+        <button class="nav-btn" data-tab="system" onclick="switchTab('system')"><span>记忆 · MCP · 60 题</span><span class="badge" id="pillBench">60</span></button>
+      </div>
+
+      <div class="chat-header">
+        <span>科研会话历史</span>
+        <button class="sm" onclick="createNewChat()">+ 新建</button>
+      </div>
+      <div id="chatList" class="chat-list"></div>
+
+      <div class="user-bar">
+        <span id="currentUserLabel">研究员</span>
+        <button class="sm" onclick="doLogout()">退出</button>
+      </div>
+    </aside>
+
+    <!-- Column 2: Main Stage Panels -->
+    <main>
+      <div class="ide-chrome">
+        <button id="btnToggleLeftRail" class="sm" title="显示或隐藏左侧导航与会话栏" onclick="toggleLeftRail()">◀ 隐藏左栏</button>
+        <div id="chromeWsPath" class="ide-chrome-mid mono">项目工作区加载中...</div>
+        <button id="btnToggleRightRail" class="sm" title="显示或隐藏右侧项目工作区与文件栏" onclick="toggleRightRail()">隐藏工作区 ▶</button>
+      </div>
+      <!-- Panel 1: Chat / Solve Workbench with Slash Autocomplete & Multimodal Vision -->
+      <section id="panel-workbench" class="panel active">
+        <div class="topbar">
+          <h2 id="activeChatTitle">科研工作台</h2>
+          <div class="topbar-right">
+            <div class="mode-switch">
+              <button id="btnModeChat" class="active" onclick="setRunMode('chat')">自由对话</button>
+              <button id="btnModeSolve" onclick="setRunMode('solve')">五阶段闭环 (/solve)</button>
+            </div>
+            <button id="btnToggleProcess" class="sm" title="隐藏或显示思考过程、阶段流转与工具调用详情" onclick="toggleProcessVisibility()">隐藏过程</button>
+            <button class="sm" onclick="switchTab('terminal')">终端</button>
+            <button class="sm" onclick="switchTab('browser')">浏览器</button>
+            <button class="sm" onclick="refreshDashboard()">刷新</button>
+          </div>
+        </div>
+        <div id="messagesBox" class="messages"></div>
+        <div class="composer-wrap">
+          <div id="slashPopover">
+            <div class="slash-head">
+              <span id="slashTitle">斜杠命令与本地技能联想</span>
+              <span>↑↓ 选择 · Tab/Enter 确认 · Esc 关闭</span>
+            </div>
+            <div id="slashList"></div>
+          </div>
+          <!-- Floating Model / Thinking Effort / Context Window Picker -->
+          <div id="modelPickerPopover">
+            <div class="mp-pane mp-left">
+              <div class="mp-head"><span>Model</span></div>
+              <div id="mpModelList" class="mp-list"></div>
+              <div class="mp-footer">
+                <button class="mp-footer-btn" onclick="closeModelPicker();switchTab('models')">
+                  <span>管理模型配置与预设</span><span>›</span>
+                </button>
+              </div>
+            </div>
+            <div class="mp-pane mp-right">
+              <div class="mp-head">
+                <span>Thinking effort</span>
+                <span id="mpEffortInfo" class="mp-info" title="">i</span>
+              </div>
+              <div id="mpEffortList" class="mp-list" style="max-height:200px"></div>
+              <div class="mp-divider"></div>
+              <div class="mp-head">
+                <span>Context window</span>
+                <span id="mpCtxMaxBadge" class="badge">1M</span>
+              </div>
+              <div id="mpCtxGrid" class="mp-ctx-grid"></div>
+              <div id="mpDocNote" class="mp-doc-note"></div>
+            </div>
+          </div>
+          <div class="composer-card">
+            <div id="pendingImgs" class="pending-imgs hidden"></div>
+            <input id="imgUploadInput" type="file" accept="image/*" multiple style="display:none" onchange="handleImageFiles(this.files)" />
+            <textarea id="promptInput" rows="2" placeholder="输入科研任务，键入 / 联想全部命令、本地技能与外接插件；可直接 Ctrl+V 粘贴公式或图表截图"></textarea>
+            <div class="composer-bar">
+              <div class="composer-bar-left">
+                <button class="composer-plus-btn" title="上传图片或截图（也支持直接 Ctrl+V 粘贴图片）" onclick="document.getElementById('imgUploadInput').click()">+</button>
+                <button id="composerModelTrigger" class="composer-model-btn" title="点击切换模型、思考强度与上下文窗口" onclick="toggleModelPicker(event)">
+                  <span id="cmModelName" class="cm-name">MiniMax-M4</span>
+                  <span id="cmEffort" class="cm-muted">Max</span>
+                  <span class="cm-sep">·</span>
+                  <span id="cmCtx" class="cm-muted">1M</span>
+                  <span class="cm-chevron">⌄</span>
+                </button>
+              </div>
+              <button id="sendBtn" class="primary sm" style="padding:5px 14px;font-size:13px" onclick="sendMessage()">发送</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Panel 2: zrtagent-Style Model Configuration Center -->
+      <section id="panel-models" class="panel">
+        <div class="topbar">
+          <h2>模型调配中心（对齐 zrtagent：多厂商配置 / 思考强度 / 设默认 / 测连通）</h2>
+          <button onclick="loadModelsPanel()">刷新列表</button>
+        </div>
+        <div class="scroll-body">
+          <div class="grid-2">
+            <div class="card">
+              <h3 id="modelFormTitle">新增模型配置</h3>
+              <div style="font-size:12px;color:var(--muted);margin-bottom:8px">点击下方厂商预设一键填充地址与模型名：</div>
+              <div id="modelPresetsRow" class="preset-row"></div>
+              <input type="hidden" id="mEditId" value="" />
+              <div class="field-grid">
+                <div class="field"><label>配置名称</label><input id="mName" placeholder="例如：MiniMax M4 主力" /></div>
+                <div class="field"><label>厂商标签</label><input id="mProvider" placeholder="MiniMax / DeepSeek / OpenAI / Gemini" oninput="scheduleCapSync()" /></div>
+              </div>
+              <div class="field-grid">
+                <div class="field">
+                  <label>接口协议</label>
+                  <select id="mProtocol">
+                    <option value="chat_completions">Chat Completions（国产模型推荐）</option>
+                    <option value="responses">OpenAI Responses API</option>
+                  </select>
+                </div>
+                <div class="field"><label>模型标识 (Model ID)</label><input id="mModel" placeholder="MiniMax-M4" oninput="scheduleCapSync()" /></div>
+              </div>
+              <div class="field"><label>Base URL</label><input id="mBaseUrl" placeholder="https://api.minimax.cn/v1" oninput="scheduleCapSync()" /></div>
+              <div class="field"><label>API Key（仅服务端落库，界面永远只显掩码；修改留空则沿用原 Key）</label><input id="mApiKey" type="password" placeholder="sk-..." /></div>
+              <div class="field-grid">
+                <div class="field">
+                  <label>思考强度（按官方文档自动匹配）</label>
+                  <select id="mEffort">
+                    <option value="">默认 / 按官方默认</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>上下文窗口（支持 K / M 单位）</label>
+                  <div class="ctx-unit-row">
+                    <input id="mCtxNum" type="number" min="4" step="any" value="128" />
+                    <select id="mCtxUnit">
+                      <option value="K">K</option>
+                      <option value="M">M</option>
+                    </select>
+                  </div>
+                  <div id="mCtxChips" class="ctx-chip-row"></div>
+                </div>
+              </div>
+              <div id="mCapHint" class="cap-hint-box">选择上方预设或输入 Model ID 后，自动按对应厂商官方文档匹配思考强度档位与上下文上限。</div>
+              <div style="display:flex;gap:8px">
+                <button class="primary" onclick="saveModelConfig()">保存配置</button>
+                <button onclick="resetModelForm()">清空表单</button>
+              </div>
+              <div id="modelFormMsg" style="margin-top:8px;font-size:12.5px"></div>
+            </div>
+
+            <div class="card">
+              <h3>我的已保存模型（<span id="modelCountLabel">0</span>）</h3>
+              <div id="kernelDefaultBanner" style="font-size:12px;color:var(--muted);margin-bottom:10px"></div>
+              <div id="modelsListBox" style="display:flex;flex-direction:column;gap:8px"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Panel 3: Local .agents/skills Browser -->
+      <section id="panel-skills" class="panel">
+        <div class="topbar">
+          <h2>本地技能库（已零拷贝导入 C:\Users\...\.agents\skills 全部技能）</h2>
+          <div class="topbar-right">
+            <input id="skillSearchInput" style="padding:5px 9px;border:1px solid var(--border-strong);border-radius:7px;width:240px" placeholder="搜索技能名或简介..." oninput="loadSkillsPanel()" />
+            <button onclick="loadSkillsPanel()">刷新</button>
+          </div>
+        </div>
+        <div class="scroll-body" style="padding:14px 18px;overflow:hidden">
+          <div class="split-2">
+            <div class="card" style="overflow-y:auto;display:flex;flex-direction:column;gap:6px" id="skillsListBox"></div>
+            <div class="card" style="overflow-y:auto;display:flex;flex-direction:column">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+                <h3 id="skillPreviewTitle" style="margin:0">选择左侧技能预览 SKILL.md 规范</h3>
+                <button id="btnUseSkill" class="primary sm hidden" onclick="useSelectedSkill()">在对话中启用 /skill</button>
+              </div>
+              <pre id="skillPreviewBody" class="mono" style="flex:1;margin:0;white-space:pre-wrap;word-break:break-word;background:var(--surface-alt);padding:12px;border-radius:8px;border:1px solid var(--border);overflow:auto">点击左侧任意本地技能可查看其完整提示词与流程（严格只读挂载，绝不改写原文件）。</pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Panel 4: Workspace File Viewer & Editor -->
+      <section id="panel-files" class="panel">
+        <div class="topbar">
+          <h2 id="editorFileTitle">代码与文件编辑器（点击左侧文件树打开）</h2>
+          <div class="topbar-right">
+            <button class="sm" onclick="sendOpenFileToChat()">把当前文件发给智能体</button>
+            <button id="btnSaveFile" class="primary sm" onclick="saveOpenFile()" disabled>保存修改</button>
+          </div>
+        </div>
+        <div class="scroll-body" style="display:flex;flex-direction:column;padding:12px 16px">
+          <textarea id="fileEditorArea" class="mono" style="flex:1;width:100%;padding:12px;border:1px solid var(--border-strong);border-radius:8px;background:var(--surface);resize:none;line-height:1.5" placeholder="从左侧文件侧边栏点击任意代码、Markdown、JSON 或 LaTeX 文件即可查看与编辑..."></textarea>
+          <div id="fileEditorStatus" style="margin-top:6px;font-size:12px;color:var(--muted)"></div>
+        </div>
+      </section>
+
+      <!-- Panel 5: Integrated Control Terminal -->
+      <section id="panel-terminal" class="panel">
+        <div class="topbar">
+          <h2>集成控制终端 · <span id="termCwdLabel" class="mono" style="color:var(--accent)"></span></h2>
+          <div class="topbar-right">
+            <select id="termShellSelect" class="model-pick" style="width:120px">
+              <option value="powershell">PowerShell</option>
+              <option value="cmd">CMD</option>
+            </select>
+            <button class="sm" onclick="runQuickCmd('git status --short')">git status</button>
+            <button class="sm" onclick="runQuickCmd('Get-ChildItem')">ls / dir</button>
+            <button class="sm" onclick="runQuickCmd('D:\\anaconda3\\envs\\MyPytorch\\python.exe -m pytest -q')">pytest</button>
+            <button class="sm" onclick="clearTerminal()">清屏</button>
+          </div>
+        </div>
+        <div class="term-wrap">
+          <div id="termScreen" class="term-screen">DynOpt-Master Integrated Terminal Ready. 输入命令并按 Enter 执行（支持 cd 持久化切换目录）。</div>
+          <div class="term-input-row">
+            <span class="mono" style="font-weight:700;color:var(--accent)">PS&gt;</span>
+            <input id="termCmdInput" placeholder="输入命令，例如 dir、git log -n 5、python script.py 或 cd subdir..." />
+            <button id="termRunBtn" class="primary" onclick="runTerminalCmd()">执行</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Panel 6: Built-in Browser -->
+      <section id="panel-browser" class="panel">
+        <div class="topbar">
+          <h2>内置浏览器（支持实时页面预览、Chrome/Edge 无头截图与一键喂给智能体）</h2>
+          <div class="topbar-right">
+            <button class="sm ok" onclick="sendBrowserToAgent()">将当前网页内容发给智能体</button>
+          </div>
+        </div>
+        <div class="browser-bar">
+          <button class="sm" onclick="browserNav(-1)">←</button>
+          <button class="sm" onclick="browserNav(1)">→</button>
+          <input id="browserUrlInput" value="https://arxiv.org/list/math.OC/recent" placeholder="输入网址，如 https://arxiv.org/abs/..." />
+          <button class="primary sm" onclick="browserGo(false)">访问并抽取正文</button>
+          <button class="sm" onclick="browserGo(true)">无头真实截图</button>
+        </div>
+        <div class="browser-stage">
+          <div class="browser-pane">
+            <div class="browser-pane-head">
+              <span id="browserVisualTitle">视觉预览区（支持 iframe 或真实无头截图）</span>
+              <span id="browserFrameBadge" class="badge">待加载</span>
+            </div>
+            <div id="browserVisualBody" style="flex:1;overflow:auto;display:flex;align-items:center;justify-content:center;background:#faf9f6">
+              <div style="color:var(--muted);font-size:13px;padding:20px;text-align:center">输入科研论文、arXiv、文档或本地服务 URL 点击「访问并抽取正文」或「无头真实截图」即可浏览。</div>
+            </div>
+          </div>
+          <div class="browser-pane">
+            <div class="browser-pane-head">
+              <span>洁净正文与页面链接（防反嵌，可直接引用给 Agent）</span>
+              <span id="browserStatusBadge" class="badge">就绪</span>
+            </div>
+            <div id="browserReaderBody" style="flex:1;overflow:auto;padding:12px;white-space:pre-wrap;word-break:break-word;font-size:12.5px"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Panel 7: External Agent Plugins Hub -->
+      <section id="panel-plugins" class="panel">
+        <div class="topbar">
+          <h2>外接 Agent 工具插件中心（Codex / Qoder / 豆包工作 / Antigravity / DSH / Claude / 自定义）</h2>
+          <button onclick="loadPluginsPanel()">重新探测本机插件</button>
+        </div>
+        <div class="scroll-body">
+          <div class="grid-2" style="margin-bottom:16px" id="pluginsCardGrid"></div>
+          <div class="grid-2">
+            <div class="card">
+              <h3>新增 / 编辑外接插件</h3>
+              <div class="field-grid">
+                <div class="field"><label>插件 ID（纯英文）</label><input id="plId" placeholder="codex / dsh / doubao / custom_bot" /></div>
+                <div class="field"><label>展示名称</label><input id="plName" placeholder="例如：豆包工作" /></div>
+              </div>
+              <div class="field-grid">
+                <div class="field">
+                  <label>连接协议</label>
+                  <select id="plKind">
+                    <option value="cli">CLI 命令行工具 (codex/qoder/dsh/antigravity)</option>
+                    <option value="http_openai">HTTP OpenAI 兼容接口 (豆包工作等)</option>
+                    <option value="mcp_bridge">MCP 服务桥接</option>
+                  </select>
+                </div>
+                <div class="field"><label>命令 / 可执行路径 (CLI)</label><input id="plExe" placeholder="dsh 或 C:\path\to\codex.exe" /></div>
+              </div>
+              <div class="field"><label>CLI 参数模板（空格分隔，支持 {prompt} 和 {cwd}）</label><input id="plArgs" placeholder="-p {prompt}" /></div>
+              <div class="field-grid">
+                <div class="field"><label>HTTP Base URL</label><input id="plBaseUrl" placeholder="https://ark.cn-beijing.volces.com/api/v3" /></div>
+                <div class="field"><label>HTTP Model ID</label><input id="plModel" placeholder="doubao-seed-1-6-250615" /></div>
+              </div>
+              <div class="field-grid">
+                <div class="field"><label>API Key（留空保留原值）</label><input id="plApiKey" type="password" placeholder="可选" /></div>
+                <div class="field"><label>或环境变量名</label><input id="plApiEnv" placeholder="DOUBAO_API_KEY" /></div>
+              </div>
+              <div class="field"><label>描述</label><input id="plDesc" placeholder="描述该外接 Agent 擅长的任务" /></div>
+              <button class="primary" onclick="savePluginConfig()">保存插件配置</button>
+              <div id="plSaveMsg" style="margin-top:6px;font-size:12px"></div>
+            </div>
+
+            <div class="card">
+              <h3>直接测试调用外接插件</h3>
+              <div class="field"><label>选择插件</label><select id="plInvokeSelect"></select></div>
+              <div class="field"><label>委派任务指令</label><textarea id="plInvokePrompt" rows="4" placeholder="例如：检查当前目录 Git 状态并总结最近一次提交改动"></textarea></div>
+              <button class="primary" id="btnInvokePlugin" onclick="invokePluginNow()">立即在当前项目目录调用</button>
+              <pre id="plInvokeOut" class="mono" style="margin-top:10px;background:var(--surface-alt);border:1px solid var(--border);border-radius:8px;padding:10px;max-height:220px;overflow:auto;white-space:pre-wrap">等待调用...</pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Panel 8: Runs & Figures -->
+      <section id="panel-runs" class="panel">
+        <div class="topbar"><h2>沙盒实验产物与 Matplotlib 科学曲线（零 Token 看板）</h2><button onclick="refreshDashboard()">刷新产物</button></div>
+        <div id="runsContainer" class="scroll-body"></div>
+      </section>
+
+      <!-- Panel 9: Diagrams & Manuscripts -->
+      <section id="panel-papers" class="panel">
+        <div class="topbar"><h2>学术框架图（.pptx / .png）与 LaTeX 论文成稿（PDF 预览与下载）</h2><button onclick="refreshDashboard()">刷新成稿</button></div>
+        <div id="papersContainer" class="scroll-body"></div>
+      </section>
+
+      <!-- Panel 10: RAG Upload & Search -->
+      <section id="panel-rag" class="panel">
+        <div class="topbar"><h2>本地科研文献库 Hybrid RAG（支持 PDF / .tex / .md 拖拽入库）</h2><button onclick="loadKnowledgeDocs()">刷新文献列表</button></div>
+        <div class="scroll-body">
+          <div id="dropzone" class="dropzone" onclick="document.getElementById('fileInput').click()">
+            <div style="font-weight:600;margin-bottom:4px">拖拽论文 PDF / .tex / .md 到此处，或点击选择文件直接入库 RAG</div>
+            <div style="font-size:12px;color:var(--muted)">自动保留双栏阅读顺序与公式完整性，写入 SQLite WAL 知识库</div>
+            <input id="fileInput" type="file" accept=".pdf,.tex,.md,.txt" style="display:none" onchange="handleFileSelect(this.files)" />
+          </div>
+          <div id="uploadStatus" style="margin-bottom:12px;font-size:13px;color:var(--ok)"></div>
+          <div class="card" style="margin-bottom:14px">
+            <h3>零 Token 混合检索测试（BM25 + 向量 + RRF + 0.05 防幻觉闸门）</h3>
+            <div style="display:flex;gap:8px;margin-bottom:10px">
+              <input id="ragQuery" style="flex:1;padding:7px 10px;border:1px solid var(--border-strong);border-radius:7px" placeholder="例如：Mean-Field Game Fokker-Planck mass conservation" />
+              <button class="primary" onclick="runRagSearch()">检索</button>
+            </div>
+            <div id="ragSearchOut"></div>
+          </div>
+          <div class="card">
+            <h3>已入库文献目录（<span id="docTotalLabel">0</span> 篇）</h3>
+            <div style="max-height:340px;overflow:auto">
+              <table><thead><tr><th>Cite Key</th><th>标题</th><th>分仓</th><th>类型</th><th>切块数</th></tr></thead><tbody id="docTableBody"></tbody></table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Panel 11: Memory, MCP, 60-Task Benchmark -->
+      <section id="panel-system" class="panel">
+        <div class="topbar"><h2>长期科研记忆 · 外部科研 MCP · DynOpt-Bench v1（60 题）</h2><button onclick="refreshDashboard()">刷新状态</button></div>
+        <div id="systemContainer" class="scroll-body"></div>
+      </section>
+    </main>
+
+    <!-- Column 3: Right Project Workspace Switcher + File Tree Sidebar (collapsible) -->
+    <aside id="fileRail" class="file-rail">
+      <div class="ws-box">
+        <div class="ws-title">
+          <span>项目工作区</span>
+          <div style="display:flex;gap:4px">
+            <button class="sm" onclick="loadWorkspaceTree(state.treeRelPath)">刷新</button>
+            <button class="sm" title="收起右侧项目工作区" onclick="toggleRightRail()">收起 ▶</button>
+          </div>
+        </div>
+        <select id="wsSelect" class="ws-select" onchange="switchWorkspace(this.value)"></select>
+        <div class="ws-btns">
+          <button onclick="openWsModal('attach')">+ 插入目录</button>
+          <button onclick="openWsModal('create')">+ 新建项目</button>
+        </div>
+      </div>
+      <div class="tree-bar">
+        <span id="treePathLabel" class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">/</span>
+        <div style="display:flex;gap:3px">
+          <button class="sm" title="上一级目录" onclick="treeGoUp()">..</button>
+          <button class="sm" title="新建文件" onclick="promptNewFile(false)">+文件</button>
+          <button class="sm" title="新建目录" onclick="promptNewFile(true)">+目录</button>
+        </div>
+      </div>
+      <div id="treeList" class="tree-list"></div>
+    </aside>
+  </div>
+
+  <!-- HITL Approval Modal -->
+  <div id="approvalModal" class="modal-mask">
+    <div class="modal-box">
+      <h3 style="margin:0 0 8px;color:var(--warn)">人工审批确认（HITL 高风险操作拦截）</h3>
+      <div id="approvalReason" style="margin-bottom:10px"></div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:4px">工具与参数摘要：</div>
+      <pre id="approvalArgs"></pre>
+      <div class="modal-actions">
+        <button class="danger" onclick="submitApproval(false)">拒绝执行</button>
+        <button class="primary" onclick="submitApproval(true)">批准继续</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Attach / Create Workspace Modal with Local Host Directory Browser -->
+  <div id="wsModal" class="modal-mask">
+    <div class="modal-box wide">
+      <h3 id="wsModalTitle" style="margin:0 0 10px">插入已有本地项目目录</h3>
+      <div id="wsAttachFields">
+        <div class="field">
+          <label>已选择的本机文件夹路径（可在下方逐级点选，或调用系统弹窗）</label>
+          <div class="path-input-row">
+            <input id="wsAttachPath" class="mono" placeholder="点击下方本机目录树直接选择，或手动粘贴路径" />
+            <button type="button" class="sm" onclick="pickNativeHostDir()">系统弹窗选择</button>
+          </div>
+        </div>
+        <div class="field"><label>显示名称（留空默认取文件夹名）</label><input id="wsAttachName" placeholder="可选别名" /></div>
+      </div>
+      <div id="wsCreateFields" class="hidden">
+        <div class="field"><label>新建项目文件夹名称</label><input id="wsCreateFolder" placeholder="例如：mfg_experiment_02" oninput="updateWsCreatePreview()" /></div>
+        <div class="field">
+          <label>目标父目录（可在下方浏览本机目录点选，或调用系统弹窗）</label>
+          <div class="path-input-row">
+            <input id="wsCreateParent" class="mono" placeholder="留空自动使用当前工作区上级目录" oninput="updateWsCreatePreview()" />
+            <button type="button" class="sm" onclick="pickNativeHostDir()">系统弹窗选择</button>
+          </div>
+        </div>
+        <div id="wsCreatePreview" class="mono" style="font-size:11.5px;color:var(--ok);margin-bottom:6px"></div>
+      </div>
+
+      <!-- Interactive Local Directory Browser -->
+      <div class="dir-browser">
+        <div id="dirShortcuts" class="dir-shortcuts"></div>
+        <div class="dir-nav">
+          <button type="button" class="sm" onclick="browseHostGoUp()">.. 上一级</button>
+          <span id="dirBrowseCurrent" class="dir-nav-path">正在读取本机目录...</span>
+          <button type="button" class="sm primary" onclick="useCurrentBrowsedDir()">选用当前目录</button>
+        </div>
+        <div id="dirBrowseList" class="dir-list"></div>
+      </div>
+
+      <div id="wsModalErr" style="color:var(--err);font-size:12px;min-height:16px;margin-top:8px"></div>
+      <div class="modal-actions">
+        <button onclick="closeWsModal()">取消</button>
+        <button class="primary" onclick="submitWsModal()">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      user: null,
+      chats: [],
+      activeChatId: null,
+      mode: "chat",
+      streaming: false,
+      pendingApprovalId: null,
+      hideProcess: (function () { try { return localStorage.getItem("dynopt_hide_process") === "1"; } catch { return false; } })(),
+      // Slash Autocomplete
+      allCommands: [],
+      slashFiltered: [],
+      slashIndex: 0,
+      slashOpen: false,
+      // Multimodal pending images
+      pendingImages: [], // [{image_id, url, filename}]
+      // Models & Composer Picker
+      models: [],
+      kernelDefaultModel: "MiniMax-M4",
+      kernelDefault: null,
+      modelPresets: [],
+      activeModelKey: (function () { try { return localStorage.getItem("dynopt_active_model_key") || "__kernel__"; } catch { return "__kernel__"; } })(),
+      modelPrefs: (function () { try { return JSON.parse(localStorage.getItem("dynopt_model_prefs") || "{}"); } catch { return {}; } })(),
+      pickerOpen: false,
+      pickerHoverKey: "__kernel__",
+      formCaps: null,
+      capSyncTimer: null,
+      // Skills
+      selectedSkillName: null,
+      // Workspace & File Editor + Host Directory Browser
+      workspaces: [],
+      activeWorkspace: null,
+      treeRelPath: "",
+      openFileRelPath: null,
+      wsModalMode: "attach",
+      leftHidden: (function () { try { return localStorage.getItem("dynopt_left_hidden") === "1"; } catch { return false; } })(),
+      rightHidden: (function () { try { return localStorage.getItem("dynopt_right_hidden") === "1"; } catch { return false; } })(),
+      browseCurrentPath: "",
+      browseParentPath: "",
+      browseSelectedPath: "",
+      browseDrives: [],
+      browseShortcuts: [],
+      browseDirs: [],
+      // Terminal
+      termHistory: [],
+      termHistIdx: -1,
+      // Browser
+      browserHistory: [],
+      browserHistIdx: -1,
+      browserPage: null,
+      // Plugins
+      plugins: [],
+    };
+
+    async function api(url, opts = {}) {
+      const res = await fetch(url, { credentials: "same-origin", ...opts });
+      const ct = res.headers.get("content-type") || "";
+      const body = ct.includes("application/json") ? await res.json() : await res.text();
+      if (!res.ok) throw new Error((body && body.detail) || `HTTP ${res.status}`);
+      return body;
+    }
+
+    function artifactUrl(absPath, download = false) {
+      return `/api/files/artifact?path=${encodeURIComponent(absPath)}${download ? "&download=true" : ""}`;
+    }
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    }
+
+    async function boot() {
+      applyProcessVisibility();
+      applyRailStates();
+      try {
+        const res = await api("/api/auth/me");
+        onLoggedIn(res.user);
+      } catch {
+        document.getElementById("authScreen").style.display = "flex";
+      }
+      initDropzone();
+      initComposerEvents();
+      initTerminalEvents();
+      document.getElementById("browserUrlInput").addEventListener("keydown", e => {
+        if (e.key === "Enter") browserGo(false);
+      });
+      document.addEventListener("click", e => {
+        if (!state.pickerOpen) return;
+        const pop = document.getElementById("modelPickerPopover");
+        const trig = document.getElementById("composerModelTrigger");
+        if (pop && trig && !pop.contains(e.target) && !trig.contains(e.target)) {
+          closeModelPicker();
+        }
+      });
+      document.addEventListener("keydown", e => {
+        if (e.key === "Escape" && state.pickerOpen) closeModelPicker();
+      });
+    }
+
+    async function doAuth(kind) {
+      const username = document.getElementById("authUser").value.trim();
+      const password = document.getElementById("authPass").value;
+      const errEl = document.getElementById("authErr");
+      errEl.textContent = "";
+      try {
+        const res = await api(`/api/auth/${kind}`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username, password }),
+        });
+        onLoggedIn(res.user);
+      } catch (e) { errEl.textContent = e.message; }
+    }
+
+    async function doLogout() {
+      await api("/api/auth/logout", { method: "POST" });
+      location.reload();
+    }
+
+    async function onLoggedIn(user) {
+      state.user = user;
+      document.getElementById("authScreen").style.display = "none";
+      document.getElementById("appShell").classList.add("ready");
+      document.getElementById("currentUserLabel").textContent = `研究员：${user.username}`;
+      await loadChats();
+      if (state.chats.length === 0) await createNewChat();
+      else await selectChat(state.chats[0].chat_id);
+
+      await Promise.allSettled([
+        loadSlashCommands(),
+        loadModelsPanel(),
+        loadWorkspaces(),
+        loadTerminalState(),
+        loadPluginsPanel(),
+        refreshDashboard(),
+        loadKnowledgeDocs(),
+      ]);
+    }
+
+    function applyRailStates() {
+      const shell = document.getElementById("appShell");
+      if (shell) {
+        shell.classList.toggle("left-hidden", state.leftHidden);
+        shell.classList.toggle("right-hidden", state.rightHidden);
+      }
+      const btnL = document.getElementById("btnToggleLeftRail");
+      if (btnL) {
+        btnL.textContent = state.leftHidden ? "▶ 展开左栏" : "◀ 隐藏左栏";
+        btnL.classList.toggle("toggle-on", state.leftHidden);
+      }
+      const btnR = document.getElementById("btnToggleRightRail");
+      if (btnR) {
+        btnR.textContent = state.rightHidden ? "◀ 项目工作区" : "隐藏工作区 ▶";
+        btnR.classList.toggle("toggle-on", state.rightHidden);
+      }
+    }
+
+    function toggleLeftRail() {
+      state.leftHidden = !state.leftHidden;
+      try { localStorage.setItem("dynopt_left_hidden", state.leftHidden ? "1" : "0"); } catch {}
+      applyRailStates();
+    }
+
+    function toggleRightRail() {
+      state.rightHidden = !state.rightHidden;
+      try { localStorage.setItem("dynopt_right_hidden", state.rightHidden ? "1" : "0"); } catch {}
+      applyRailStates();
+    }
+
+    function toggleFileRail() { toggleRightRail(); }
+
+    function switchTab(tab) {
+      document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+      document.querySelectorAll(".panel").forEach(p => p.classList.toggle("active", p.id === `panel-${tab}`));
+      if (tab === "models") loadModelsPanel();
+      if (tab === "skills") loadSkillsPanel();
+      if (tab === "terminal") loadTerminalState();
+      if (tab === "plugins") loadPluginsPanel();
+      if (tab === "runs" || tab === "papers" || tab === "system") refreshDashboard();
+      if (tab === "rag") loadKnowledgeDocs();
+    }
+
+    function setRunMode(mode) {
+      state.mode = mode;
+      document.getElementById("btnModeChat").classList.toggle("active", mode === "chat");
+      document.getElementById("btnModeSolve").classList.toggle("active", mode === "solve");
+      document.getElementById("pillMode").textContent = mode === "solve" ? "/solve" : "Chat";
+    }
+
+    function applyProcessVisibility() {
+      const box = document.getElementById("messagesBox");
+      const btn = document.getElementById("btnToggleProcess");
+      if (box) box.classList.toggle("hide-process", state.hideProcess);
+      if (btn) {
+        btn.textContent = state.hideProcess ? "显示过程" : "隐藏过程";
+        btn.classList.toggle("toggle-on", state.hideProcess);
+      }
+    }
+
+    function toggleProcessVisibility() {
+      state.hideProcess = !state.hideProcess;
+      try { localStorage.setItem("dynopt_hide_process", state.hideProcess ? "1" : "0"); } catch {}
+      applyProcessVisibility();
+    }
+
+    /* ================= 1. Slash Command Autocomplete ================= */
+    async function loadSlashCommands() {
+      try {
+        const data = await api("/api/commands");
+        state.allCommands = data.commands || [];
+        document.getElementById("pillSkills").textContent = data.skill_count || 0;
+        document.getElementById("pillPlugins").textContent = data.plugin_count || 0;
+      } catch {}
+    }
+
+    function updateSlashPopover() {
+      const val = document.getElementById("promptInput").value;
+      if (!val.startsWith("/") || val.includes("\n")) {
+        closeSlashPopover();
+        return;
+      }
+      const query = val.slice(1).toLowerCase().trim();
+      const matched = state.allCommands.filter(c =>
+        !query ||
+        c.name.toLowerCase().includes(query) ||
+        (c.short_name || "").toLowerCase().includes(query) ||
+        (c.description || "").toLowerCase().includes(query)
+      ).slice(0, 35);
+
+      if (!matched.length) { closeSlashPopover(); return; }
+      state.slashFiltered = matched;
+      state.slashIndex = Math.min(state.slashIndex, matched.length - 1);
+      state.slashOpen = true;
+      document.getElementById("slashTitle").textContent = `斜杠命令 / 技能 / 插件联想（共命中 ${matched.length} 项）`;
+      renderSlashList();
+      document.getElementById("slashPopover").classList.add("open");
+    }
+
+    function renderSlashList() {
+      const box = document.getElementById("slashList");
+      box.innerHTML = state.slashFiltered.map((c, idx) => {
+        const tagCls = c.kind === "skill" ? "ok" : (c.kind === "plugin" ? "warn" : "accent");
+        const tagTxt = c.kind === "skill" ? "技能" : (c.kind === "plugin" ? "外接插件" : "命令");
+        return `
+          <div class="slash-row ${idx === state.slashIndex ? "active" : ""}" onmousedown="event.preventDefault();selectSlashItem(${idx})">
+            <span class="slash-cmd">/${esc(c.name)}</span>
+            <span class="slash-desc">${esc(c.description)}</span>
+            <span class="badge ${tagCls}">${tagTxt}</span>
+          </div>
+        `;
+      }).join("");
+      const activeEl = box.children[state.slashIndex];
+      if (activeEl) activeEl.scrollIntoView({ block: "nearest" });
+    }
+
+    function closeSlashPopover() {
+      state.slashOpen = false;
+      document.getElementById("slashPopover").classList.remove("open");
+    }
+
+    function selectSlashItem(idx) {
+      const item = state.slashFiltered[idx];
+      if (!item) return;
+      closeSlashPopover();
+      const input = document.getElementById("promptInput");
+
+      if (item.action && item.action.startsWith("tab:")) {
+        input.value = "";
+        switchTab(item.action.slice(4));
+        return;
+      }
+      if (item.action === "new_chat") {
+        input.value = "";
+        createNewChat();
+        return;
+      }
+      if (item.action === "help") {
+        input.value = "";
+        const lines = state.allCommands.filter(c => c.kind === "builtin").map(c => `${c.usage.padEnd(24)} ${c.description}`).join("\n");
+        appendBubble("assistant", "斜杠命令速查", lines + `\n\n另外已导入 ${document.getElementById("pillSkills").textContent} 个本地技能（直接输入 /skill 即可联想）与 ${document.getElementById("pillPlugins").textContent} 个外接 Agent 插件（输入 /plugin 联想）。`);
+        return;
+      }
+      if (item.action === "solve") {
+        setRunMode("solve");
+        input.value = "/solve ";
+        input.focus();
+        return;
+      }
+      input.value = `/${item.name} `;
+      input.focus();
+    }
+
+    function initComposerEvents() {
+      const input = document.getElementById("promptInput");
+      input.addEventListener("input", () => { state.slashIndex = 0; updateSlashPopover(); });
+      input.addEventListener("keydown", e => {
+        if (state.slashOpen) {
+          if (e.key === "ArrowDown") { e.preventDefault(); state.slashIndex = (state.slashIndex + 1) % state.slashFiltered.length; renderSlashList(); return; }
+          if (e.key === "ArrowUp") { e.preventDefault(); state.slashIndex = (state.slashIndex - 1 + state.slashFiltered.length) % state.slashFiltered.length; renderSlashList(); return; }
+          if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) { e.preventDefault(); selectSlashItem(state.slashIndex); return; }
+          if (e.key === "Escape") { e.preventDefault(); closeSlashPopover(); return; }
+        }
+        if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+      });
+      // 支持 Ctrl+V 直接粘贴图片截图
+      input.addEventListener("paste", e => {
+        const items = e.clipboardData && e.clipboardData.items;
+        if (!items) return;
+        const files = [];
+        for (const it of items) {
+          if (it.type && it.type.startsWith("image/")) {
+            const f = it.getAsFile();
+            if (f) files.push(f);
+          }
+        }
+        if (files.length) {
+          e.preventDefault();
+          handleImageFiles(files);
+        }
+      });
+    }
+
+    /* ================= 2. Multimodal Image Upload ================= */
+    async function handleImageFiles(fileList) {
+      for (const file of fileList) {
+        const fd = new FormData();
+        fd.append("file", file, file.name || "clipboard.png");
+        try {
+          const res = await api("/api/uploads/image", { method: "POST", body: fd });
+          state.pendingImages.push(res.image);
+          renderPendingImages();
+        } catch (e) {
+          appendEventCard("error", "Multimodal", "", `图片上传失败：${e.message}`, {});
+        }
+      }
+      document.getElementById("imgUploadInput").value = "";
+    }
+
+    function renderPendingImages() {
+      const box = document.getElementById("pendingImgs");
+      if (!state.pendingImages.length) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+      box.classList.remove("hidden");
+      box.innerHTML = state.pendingImages.map((img, i) => `
+        <div class="pending-img-chip">
+          <img src="${img.url}" title="${esc(img.filename)} (${img.width}x${img.height})" />
+          <button onclick="removePendingImg(${i})">×</button>
+        </div>
+      `).join("");
+    }
+
+    function removePendingImg(idx) {
+      state.pendingImages.splice(idx, 1);
+      renderPendingImages();
+    }
+
+    /* ================= 3. Chats & SSE Streaming ================= */
+    async function loadChats() {
+      const res = await api("/api/chats");
+      state.chats = res.chats || [];
+      renderChatList();
+    }
+
+    function renderChatList() {
+      document.getElementById("chatList").innerHTML = state.chats.map(c => `
+        <div class="chat-row ${c.chat_id === state.activeChatId ? "active" : ""}" onclick="selectChat('${c.chat_id}')">
+          <div class="chat-row-title">${esc(c.title)}</div>
+          <button class="chat-del" title="删除会话" onclick="event.stopPropagation();deleteChat('${c.chat_id}')">×</button>
+        </div>
+      `).join("");
+    }
+
+    async function createNewChat() {
+      const res = await api("/api/chats", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: "新科研会话", mode: state.mode }),
+      });
+      await loadChats();
+      await selectChat(res.chat.chat_id);
+      switchTab("workbench");
+    }
+
+    async function deleteChat(chatId) {
+      await api(`/api/chats/${chatId}`, { method: "DELETE" });
+      await loadChats();
+      if (state.activeChatId === chatId) {
+        if (state.chats.length > 0) await selectChat(state.chats[0].chat_id);
+        else await createNewChat();
+      }
+    }
+
+    async function selectChat(chatId) {
+      state.activeChatId = chatId;
+      renderChatList();
+      const res = await api(`/api/chats/${chatId}`);
+      const chat = res.chat;
+      document.getElementById("activeChatTitle").textContent = chat.title;
+      setRunMode(chat.mode || "chat");
+      const box = document.getElementById("messagesBox");
+      box.innerHTML = "";
+      for (const it of chat.items || []) renderStoredItem(it);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function renderStoredItem(it) {
+      const p = it.payload || {};
+      if (it.event_type === "user_message") {
+        appendBubble("user", "你", p.content || "", p.images || []);
+      } else if (it.event_type === "assistant_message") {
+        const el = appendBubble("assistant", p.agent_name || "DynOpt-Master", p.content || "");
+        appendRunStateFigures(el, p.run_state_summary);
+      } else {
+        appendEventCard(p.event_type || it.event_type, p.agent_name || "", p.stage || "", p.content || "", p.metadata || {});
+      }
+    }
+
+    const PROCESS_EVENT_TYPES = new Set(["thinking", "stage_change", "agent_handoff", "tool_call", "tool_result"]);
+
+    function splitThinkContent(rawText) {
+      const text = String(rawText ?? "");
+      const thoughts = [];
+      let inProgress = false;
+      let cleaned = text.replace(/<think>([\s\S]*?)<\/think>/gi, (_, inner) => {
+        if (inner && inner.trim()) thoughts.push(inner.trim());
+        return "";
+      });
+      const openIdx = cleaned.search(/<think>/i);
+      if (openIdx !== -1) {
+        inProgress = true;
+        const partial = cleaned.slice(openIdx + 7).trim();
+        if (partial) thoughts.push(partial);
+        cleaned = cleaned.slice(0, openIdx);
+      }
+      return {
+        thinkingText: thoughts.join("\n\n"),
+        answerText: cleaned.replace(/^\s+/, ""),
+        inProgress,
+      };
+    }
+
+    const KATEX_RENDER_OPTIONS = {
+      delimiters: [
+        { left: "$$", right: "$$", display: true },
+        { left: "\\[", right: "\\]", display: true },
+        { left: "\\begin{equation}", right: "\\end{equation}", display: true },
+        { left: "\\begin{equation*}", right: "\\end{equation*}", display: true },
+        { left: "\\begin{align}", right: "\\end{align}", display: true },
+        { left: "\\begin{align*}", right: "\\end{align*}", display: true },
+        { left: "\\begin{aligned}", right: "\\end{aligned}", display: true },
+        { left: "\\begin{gather}", right: "\\end{gather}", display: true },
+        { left: "\\begin{gather*}", right: "\\end{gather*}", display: true },
+        { left: "$", right: "$", display: false },
+        { left: "\\(", right: "\\)", display: false },
+      ],
+      ignoredTags: ["script", "noscript", "style", "textarea", "pre", "code"],
+      throwOnError: false,
+      strict: "ignore",
+      trust: false,
+    };
+
+    function _appendInlineWithCode(parent, text) {
+      const re = /`([^`\n]+)`/g;
+      let last = 0;
+      let m;
+      while ((m = re.exec(text)) !== null) {
+        if (m.index > last) parent.appendChild(document.createTextNode(text.slice(last, m.index)));
+        const code = document.createElement("code");
+        code.className = "inline-code";
+        code.textContent = m[1];
+        parent.appendChild(code);
+        last = re.lastIndex;
+      }
+      if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)));
+    }
+
+    function renderRichTextWithLatex(container, rawText) {
+      const text = String(rawText ?? "");
+      container.innerHTML = "";
+      const fenceRe = /```([a-zA-Z0-9_+-]*)\n?([\s\S]*?)```/g;
+      let last = 0;
+      let m;
+      while ((m = fenceRe.exec(text)) !== null) {
+        if (m.index > last) {
+          const span = document.createElement("span");
+          span.className = "math-seg";
+          _appendInlineWithCode(span, text.slice(last, m.index));
+          container.appendChild(span);
+        }
+        const pre = document.createElement("pre");
+        pre.className = "code-block";
+        const code = document.createElement("code");
+        code.textContent = m[2].replace(/\n$/, "");
+        pre.appendChild(code);
+        container.appendChild(pre);
+        last = fenceRe.lastIndex;
+      }
+      if (last < text.length) {
+        const span = document.createElement("span");
+        span.className = "math-seg";
+        _appendInlineWithCode(span, text.slice(last));
+        container.appendChild(span);
+      }
+      if (typeof window.renderMathInElement === "function") {
+        try { window.renderMathInElement(container, KATEX_RENDER_OPTIONS); } catch {}
+      }
+    }
+
+    function _paintAssistantBubble(bubbleEl, rawText) {
+      const parsed = splitThinkContent(rawText);
+      const bodyEl = bubbleEl.querySelector(".msg-body");
+      let thinkFold = bubbleEl.querySelector("details.think-fold");
+      if (parsed.thinkingText || parsed.inProgress) {
+        if (!thinkFold) {
+          thinkFold = document.createElement("details");
+          thinkFold.className = "think-fold";
+          thinkFold.innerHTML = `<summary></summary><div class="think-body"></div>`;
+          bubbleEl.insertBefore(thinkFold, bodyEl);
+        }
+        thinkFold.querySelector("summary").textContent = parsed.inProgress
+          ? "模型思考过程（推理中，点击展开）"
+          : `模型思考过程（${parsed.thinkingText.length} 字，点击展开）`;
+        renderRichTextWithLatex(thinkFold.querySelector(".think-body"), parsed.thinkingText);
+      } else if (thinkFold) {
+        thinkFold.remove();
+      }
+      renderRichTextWithLatex(bodyEl, parsed.answerText);
+    }
+
+    function updateAssistantBubbleContent(bubbleEl, rawText, immediate = true) {
+      bubbleEl._latestRawText = rawText;
+      if (immediate) {
+        if (bubbleEl._mathTimer) {
+          clearTimeout(bubbleEl._mathTimer);
+          bubbleEl._mathTimer = null;
+        }
+        _paintAssistantBubble(bubbleEl, rawText);
+        return;
+      }
+      if (!bubbleEl._mathTimer) {
+        bubbleEl._mathTimer = setTimeout(() => {
+          bubbleEl._mathTimer = null;
+          _paintAssistantBubble(bubbleEl, bubbleEl._latestRawText || "");
+          const box = document.getElementById("messagesBox");
+          if (box) box.scrollTop = box.scrollHeight;
+        }, 65);
+      }
+    }
+
+    function appendBubble(role, title, text, imageUrls = []) {
+      const box = document.getElementById("messagesBox");
+      const div = document.createElement("div");
+      div.className = `msg ${role}`;
+      const imgsHtml = imageUrls && imageUrls.length
+        ? `<div class="msg-imgs">${imageUrls.map(u => `<a href="${u}" target="_blank"><img src="${u}" /></a>`).join("")}</div>`
+        : "";
+      div.innerHTML = `<div class="msg-meta"><span>${esc(title)}</span></div><div class="msg-body"></div>${imgsHtml}`;
+      if (role === "assistant") {
+        updateAssistantBubbleContent(div, text || "");
+      } else {
+        div.querySelector(".msg-body").textContent = text || "";
+      }
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+      return div;
+    }
+
+    function getOrCreateProcessFold() {
+      const box = document.getElementById("messagesBox");
+      const last = box.lastElementChild;
+      if (last && last.tagName === "DETAILS" && last.classList.contains("process-fold")) {
+        return last;
+      }
+      const fold = document.createElement("details");
+      fold.className = "process-fold";
+      fold.dataset.steps = "0";
+      fold.innerHTML = `
+        <summary>
+          <span class="process-head-left">
+            <span class="process-title">思考与工具调用过程</span>
+            <span class="badge process-count">0 步</span>
+          </span>
+          <span class="process-latest">点击展开详情</span>
+        </summary>
+        <div class="process-body"></div>
+      `;
+      box.appendChild(fold);
+      return fold;
+    }
+
+    function appendEventCard(evType, agent, stage, content, meta) {
+      const box = document.getElementById("messagesBox");
+      const isProcess = PROCESS_EVENT_TYPES.has(evType);
+
+      if (isProcess) {
+        const fold = getOrCreateProcessFold();
+        const body = fold.querySelector(".process-body");
+        // 连续流式 thinking 块合并到同一张卡片，避免刷屏
+        if (evType === "thinking") {
+          const prev = body.lastElementChild;
+          if (prev && prev.classList.contains("thinking") && prev.dataset.agent === (agent || "")) {
+            prev.querySelector(".think-stream-txt").textContent += content || "";
+            fold.querySelector(".process-latest").textContent = `${agent || "模型"} 思考中...`;
+            box.scrollTop = box.scrollHeight;
+            return;
+          }
+        }
+
+        const div = document.createElement("div");
+        let cls = "event-card";
+        if (evType === "tool_call" || evType === "tool_result") cls += " tool";
+        else if (evType === "agent_handoff") cls += " handoff";
+        else if (evType === "thinking") cls += " thinking";
+        div.className = cls;
+        div.dataset.agent = agent || "";
+
+        const head = [evType, agent, stage].filter(Boolean).join(" · ");
+        if (evType === "thinking") {
+          const hd = document.createElement("div");
+          hd.style.fontWeight = "600";
+          hd.style.marginBottom = "3px";
+          hd.textContent = `[${head}]`;
+          const bd = document.createElement("div");
+          bd.className = "think-stream-txt";
+          bd.textContent = content || "";
+          div.appendChild(hd);
+          div.appendChild(bd);
+        } else {
+          const extra = meta && meta.arguments ? `\n${meta.arguments}` : "";
+          div.textContent = `[${head}] ${content}${extra}`;
+        }
+        body.appendChild(div);
+
+        const nextSteps = (parseInt(fold.dataset.steps || "0", 10) || 0) + 1;
+        fold.dataset.steps = String(nextSteps);
+        fold.querySelector(".process-count").textContent = `${nextSteps} 步`;
+        const brief = evType === "thinking"
+          ? `${agent || "模型"} 思考过程`
+          : `${evType}${agent ? " · " + agent : ""}: ${String(content || "").slice(0, 60)}`;
+        fold.querySelector(".process-latest").textContent = brief;
+        box.scrollTop = box.scrollHeight;
+        return;
+      }
+
+      // 关键通知（人工审批 / E6 输出护栏 / 报错）始终独立显示，不受“隐藏过程”影响
+      const div = document.createElement("div");
+      let cls = "event-card critical";
+      if (evType === "guardrail" || evType === "error") cls += " guardrail";
+      else if (evType === "approval_required") cls += " approval";
+      div.className = cls;
+      const head = [evType, agent, stage].filter(Boolean).join(" · ");
+      const extra = meta && meta.arguments ? `\n${meta.arguments}` : "";
+      div.textContent = `[${head}] ${content}${extra}`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function appendRunStateFigures(container, summary) {
+      if (!summary) return;
+      const figs = [...(summary.figure_paths || []), ...(summary.diagram_paths || []).filter(p => p.endsWith(".png"))];
+      if (!figs.length) return;
+      const wrap = document.createElement("div");
+      wrap.className = "thumb-grid";
+      figs.forEach(fp => {
+        const b = document.createElement("div");
+        b.className = "thumb-box";
+        b.innerHTML = `<a href="${artifactUrl(fp)}" target="_blank"><img src="${artifactUrl(fp)}" /></a><div class="thumb-cap">${esc(fp.split(/[\\/]/).pop())}</div>`;
+        wrap.appendChild(b);
+      });
+      container.appendChild(wrap);
+    }
+
+    async function sendMessage() {
+      if (state.streaming || !state.activeChatId) return;
+      const input = document.getElementById("promptInput");
+      let msg = input.value.trim();
+      const attachedImgs = [...state.pendingImages];
+      if (!msg && !attachedImgs.length) return;
+
+      closeSlashPopover();
+
+      // 快捷斜杠动作直接处理：/browser <url> 与 /plugin <id> <prompt>
+      if (msg.startsWith("/browser ")) {
+        const u = msg.slice(9).trim();
+        input.value = "";
+        switchTab("browser");
+        document.getElementById("browserUrlInput").value = u;
+        browserGo(false);
+        return;
+      }
+      if (msg.startsWith("/plugin ")) {
+        const rest = msg.slice(8).trim();
+        const sp = rest.indexOf(" ");
+        if (sp > 0) {
+          const pid = rest.slice(0, sp).trim();
+          const pTask = rest.slice(sp + 1).trim();
+          input.value = "";
+          appendBubble("user", `你 (/plugin ${pid})`, pTask);
+          appendEventCard("stage_change", `Plugin:${pid}`, "外接执行", `正在调用外接 Agent 插件 ${pid}...`, {});
+          try {
+            const res = await api(`/api/plugins/${encodeURIComponent(pid)}/invoke`, {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ prompt: pTask }),
+            });
+            const r = res.result || {};
+            appendBubble("assistant", `外接插件 ${pid}`, r.ok ? (r.output || "(无输出)") : `调用失败：${r.error}\n${r.stderr || ""}`);
+          } catch (e) { appendEventCard("error", pid, "", e.message, {}); }
+          return;
+        }
+      }
+
+      let runMode = state.mode;
+      if (msg.startsWith("/solve ")) {
+        runMode = "solve";
+        setRunMode("solve");
+        msg = msg.slice(7).trim();
+      }
+
+      input.value = "";
+      state.pendingImages = [];
+      renderPendingImages();
+      state.streaming = true;
+      document.getElementById("sendBtn").disabled = true;
+
+      const activePick = getActivePickerSelection();
+      appendBubble("user", `你 (${runMode === "solve" ? "/solve" : "对话"})`, msg || "请阅读我上传的图片。", attachedImgs.map(i => i.url));
+      let liveBubble = null;
+      let liveRawText = "";
+      let lastAssistantBubble = null;
+
+      try {
+        const resp = await fetch(`/api/chats/${state.activeChatId}/stream`, {
+          method: "POST", credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: msg,
+            mode: runMode,
+            images: attachedImgs.map(i => i.image_id),
+            model_config_id: activePick.model_config_id,
+            reasoning_effort: activePick.reasoning_effort,
+            context_window: activePick.context_window,
+          }),
+        });
+        if (!resp.ok) throw new Error(`流式请求失败: HTTP ${resp.status}`);
+
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder("utf-8");
+        let buffer = "";
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split("\n\n");
+          buffer = frames.pop() || "";
+          for (const frame of frames) {
+            const line = frame.split("\n").find(l => l.startsWith("data: "));
+            if (!line) continue;
+            const ev = JSON.parse(line.slice(6));
+            if (ev.event_type === "text_delta") {
+              if (!liveBubble) {
+                liveBubble = appendBubble("assistant", ev.agent_name || "DynOpt-Master", "");
+                liveRawText = "";
+                lastAssistantBubble = liveBubble;
+              }
+              liveRawText += ev.content || "";
+              updateAssistantBubbleContent(liveBubble, liveRawText, false);
+              const box = document.getElementById("messagesBox");
+              box.scrollTop = box.scrollHeight;
+            } else if (ev.event_type === "approval_required") {
+              if (liveBubble) updateAssistantBubbleContent(liveBubble, liveRawText, true);
+              liveBubble = null;
+              appendEventCard("approval_required", ev.agent_name, ev.stage, ev.content, ev.metadata);
+              openApprovalModal(ev);
+            } else if (ev.event_type === "done") {
+              if (liveBubble) {
+                updateAssistantBubbleContent(liveBubble, liveRawText, true);
+              } else if (!lastAssistantBubble && ev.content) {
+                lastAssistantBubble = appendBubble("assistant", ev.agent_name || "DynOpt-Master", ev.content);
+              }
+              if (lastAssistantBubble && ev.metadata && ev.metadata.run_state_summary) {
+                appendRunStateFigures(lastAssistantBubble, ev.metadata.run_state_summary);
+              }
+            } else {
+              if (liveBubble) updateAssistantBubbleContent(liveBubble, liveRawText, true);
+              liveBubble = null;
+              appendEventCard(ev.event_type, ev.agent_name, ev.stage, ev.content, ev.metadata);
+            }
+          }
+        }
+      } catch (e) {
+        appendEventCard("error", "WebShell", "", e.message, {});
+      } finally {
+        state.streaming = false;
+        document.getElementById("sendBtn").disabled = false;
+        loadChats();
+        refreshDashboard();
+      }
+    }
+
+    function openApprovalModal(ev) {
+      const meta = ev.metadata || {};
+      state.pendingApprovalId = meta.approval_id;
+      document.getElementById("approvalReason").textContent = ev.content || "需要您确认是否放行该高风险操作。";
+      document.getElementById("approvalArgs").textContent = JSON.stringify({ tool_name: meta.tool_name, risk_level: meta.risk_level, arguments: meta.arguments_preview || meta.arguments }, null, 2);
+      document.getElementById("approvalModal").classList.add("open");
+    }
+
+    async function submitApproval(approved) {
+      if (!state.pendingApprovalId) return;
+      const aid = state.pendingApprovalId;
+      state.pendingApprovalId = null;
+      document.getElementById("approvalModal").classList.remove("open");
+      await api(`/api/approvals/${aid}/decision`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approved }),
+      });
+    }
+
+    /* ================= 4. zrtagent-Style Model Tuning & Composer Picker ================= */
+    const EFFORT_SHORT_MAP = {
+      "": "Default",
+      none: "Off",
+      disabled: "Off",
+      enabled: "On",
+      minimal: "Minimal",
+      low: "Low",
+      medium: "Medium",
+      high: "High",
+      xhigh: "Extra High",
+      max: "Max",
+    };
+
+    function formatCtxKM(tokens) {
+      const n = Number(tokens) || 128000;
+      const friendly = { 4096: "4K", 8192: "8K", 16384: "16K", 32768: "32K", 65536: "64K", 131072: "128K", 204800: "200K", 262144: "256K", 524288: "512K", 1048576: "1M", 2097152: "2M" };
+      if (friendly[n]) return friendly[n];
+      if (n >= 1000000) {
+        const m = n / 1000000;
+        return (Math.abs(m - Math.round(m)) < 1e-6 ? String(Math.round(m)) : String(Number(m.toFixed(2)))) + "M";
+      }
+      if (n >= 1000) {
+        const k = n / 1000;
+        return (Math.abs(k - Math.round(k)) < 0.05 ? String(Math.round(k)) : String(Number(k.toFixed(1)))) + "K";
+      }
+      return String(n);
+    }
+
+    function splitCtxToUnit(tokens) {
+      const label = formatCtxKM(tokens);
+      if (label.endsWith("M")) return { num: parseFloat(label.slice(0, -1)), unit: "M" };
+      if (label.endsWith("K")) return { num: parseFloat(label.slice(0, -1)), unit: "K" };
+      return { num: Math.max(4, Math.round((Number(tokens) || 128000) / 1000)), unit: "K" };
+    }
+
+    function setFormCtxFromTokens(tokens) {
+      const { num, unit } = splitCtxToUnit(tokens);
+      const numEl = document.getElementById("mCtxNum");
+      const unitEl = document.getElementById("mCtxUnit");
+      if (numEl) numEl.value = num;
+      if (unitEl) unitEl.value = unit;
+    }
+
+    function readFormCtxString() {
+      const num = parseFloat(document.getElementById("mCtxNum").value);
+      const unit = document.getElementById("mCtxUnit").value || "K";
+      if (!Number.isFinite(num) || num <= 0) return "128K";
+      return `${num}${unit}`;
+    }
+
+    function formatEffortShort(effort, caps) {
+      const key = String(effort || "").trim().toLowerCase();
+      if (caps && caps.supports_effort === false) return "Fixed";
+      if (!key) {
+        if (caps && caps.default_effort) return EFFORT_SHORT_MAP[caps.default_effort] || caps.default_effort;
+        return "Default";
+      }
+      return EFFORT_SHORT_MAP[key] || key;
+    }
+
+    function getAllModelEntries() {
+      const kd = state.kernelDefault || {
+        model: state.kernelDefaultModel || "MiniMax-M4",
+        context_window: 1000000,
+        context_window_label: "1M",
+        reasoning_effort: "max",
+        capabilities: {
+          supports_effort: true,
+          effort_options: [
+            { value: "low", label: "Low", short: "Low" },
+            { value: "medium", label: "Medium", short: "Medium" },
+            { value: "high", label: "High", short: "High" },
+            { value: "xhigh", label: "Extra High", short: "Extra High" },
+            { value: "max", label: "Max", short: "Max" },
+          ],
+          default_effort: "max",
+          max_context_window: 1000000,
+          max_context_label: "1M",
+          context_options: [
+            { tokens: 64000, label: "64K" },
+            { tokens: 128000, label: "128K" },
+            { tokens: 200000, label: "200K" },
+            { tokens: 512000, label: "512K" },
+            { tokens: 1000000, label: "1M" },
+          ],
+          doc_note: "MiniMax 官方文档：M4 支持 1M 上下文，思考常开，支持 low / medium / high / xhigh / max。",
+        },
+      };
+      const entries = [{
+        key: "__kernel__",
+        config_id: null,
+        display_name: kd.model,
+        model: kd.model,
+        badge: "内核",
+        default_effort: kd.reasoning_effort || (kd.capabilities && kd.capabilities.default_effort) || "",
+        default_context: kd.context_window || 128000,
+        capabilities: kd.capabilities,
+      }];
+      for (const m of state.models || []) {
+        entries.push({
+          key: m.config_id,
+          config_id: m.config_id,
+          display_name: m.name,
+          model: m.model,
+          badge: m.is_default ? "默认" : m.provider,
+          default_effort: m.reasoning_effort || (m.capabilities && m.capabilities.default_effort) || "",
+          default_context: m.context_window || 128000,
+          capabilities: m.capabilities,
+        });
+      }
+      return entries;
+    }
+
+    function getEffectivePrefsForEntry(entry) {
+      const saved = state.modelPrefs[entry.key] || {};
+      const caps = entry.capabilities || {};
+      const allowed = new Set((caps.effort_options || []).map(o => o.value));
+      let effort = saved.effort !== undefined ? saved.effort : entry.default_effort;
+      if (caps.supports_effort && effort && !allowed.has(effort)) {
+        effort = caps.default_effort || (caps.effort_options[0] ? caps.effort_options[0].value : "");
+      }
+      if (!caps.supports_effort) effort = "";
+      const ctx = saved.context_window || entry.default_context || 128000;
+      return { effort, context_window: ctx };
+    }
+
+    function persistModelPrefs() {
+      try {
+        localStorage.setItem("dynopt_active_model_key", state.activeModelKey);
+        localStorage.setItem("dynopt_model_prefs", JSON.stringify(state.modelPrefs));
+      } catch {}
+    }
+
+    function getActivePickerSelection() {
+      const entries = getAllModelEntries();
+      let active = entries.find(e => e.key === state.activeModelKey);
+      if (!active) {
+        const defCustom = (state.models || []).find(m => m.is_default);
+        active = entries.find(e => e.key === (defCustom ? defCustom.config_id : "__kernel__")) || entries[0];
+        state.activeModelKey = active.key;
+      }
+      const pref = getEffectivePrefsForEntry(active);
+      return {
+        entry: active,
+        model_config_id: active.config_id,
+        reasoning_effort: pref.effort || null,
+        context_window: pref.context_window,
+      };
+    }
+
+    function renderComposerModelTrigger() {
+      const sel = getActivePickerSelection();
+      const entry = sel.entry;
+      const caps = entry.capabilities || {};
+      const nameEl = document.getElementById("cmModelName");
+      const effEl = document.getElementById("cmEffort");
+      const ctxEl = document.getElementById("cmCtx");
+      if (nameEl) nameEl.textContent = entry.display_name;
+      if (effEl) {
+        const txt = caps.supports_effort === false ? "标准模式" : formatEffortShort(sel.reasoning_effort, caps);
+        effEl.textContent = txt;
+      }
+      if (ctxEl) ctxEl.textContent = formatCtxKM(sel.context_window);
+    }
+
+    function toggleModelPicker(ev) {
+      if (ev) ev.stopPropagation();
+      if (state.pickerOpen) { closeModelPicker(); return; }
+      closeSlashPopover();
+      state.pickerOpen = true;
+      state.pickerHoverKey = getActivePickerSelection().entry.key;
+      document.getElementById("composerModelTrigger").classList.add("open");
+      renderModelPicker();
+      document.getElementById("modelPickerPopover").classList.add("open");
+    }
+
+    function closeModelPicker() {
+      state.pickerOpen = false;
+      const pop = document.getElementById("modelPickerPopover");
+      const trig = document.getElementById("composerModelTrigger");
+      if (pop) pop.classList.remove("open");
+      if (trig) trig.classList.remove("open");
+    }
+
+    function renderModelPicker() {
+      const entries = getAllModelEntries();
+      const activeKey = getActivePickerSelection().entry.key;
+      const hoverKey = entries.some(e => e.key === state.pickerHoverKey) ? state.pickerHoverKey : activeKey;
+      state.pickerHoverKey = hoverKey;
+
+      document.getElementById("mpModelList").innerHTML = entries.map(e => {
+        const pref = getEffectivePrefsForEntry(e);
+        const effTxt = e.capabilities && e.capabilities.supports_effort === false ? "" : formatEffortShort(pref.effort, e.capabilities);
+        const ctxTxt = formatCtxKM(pref.context_window);
+        const metaTxt = [effTxt, ctxTxt].filter(Boolean).join(" · ");
+        const isSel = e.key === activeKey;
+        const isHov = e.key === hoverKey;
+        return `
+          <div class="mp-row ${isSel ? "selected" : ""} ${isHov ? "hovering" : ""}"
+               onmouseenter="hoverPickerModel('${esc(e.key)}')"
+               onclick="selectPickerModel('${esc(e.key)}')">
+            <div class="mp-row-main">
+              <span class="mp-row-title">${esc(e.display_name)}</span>
+              <span class="mp-row-meta">${esc(metaTxt)}</span>
+            </div>
+            <span class="mp-row-right">${isSel ? "✓" : "›"}</span>
+          </div>
+        `;
+      }).join("");
+      renderModelPickerRight(hoverKey);
+    }
+
+    function hoverPickerModel(key) {
+      if (state.pickerHoverKey === key) return;
+      state.pickerHoverKey = key;
+      renderModelPicker();
+    }
+
+    function renderModelPickerRight(key) {
+      const entry = getAllModelEntries().find(e => e.key === key);
+      if (!entry) return;
+      const caps = entry.capabilities || {};
+      const pref = getEffectivePrefsForEntry(entry);
+      const infoEl = document.getElementById("mpEffortInfo");
+      if (infoEl) infoEl.title = caps.doc_note || "";
+
+      const effBox = document.getElementById("mpEffortList");
+      const opts = caps.effort_options || [];
+      if (!caps.supports_effort || !opts.length) {
+        effBox.innerHTML = `<div style="padding:8px 10px;font-size:12px;color:var(--muted)">当前模型采用官方固定模式，无需调节思考强度。</div>`;
+      } else {
+        effBox.innerHTML = opts.map(o => {
+          const isAct = pref.effort === o.value;
+          return `
+            <div class="mp-row ${isAct ? "selected" : ""}" title="${esc(o.desc || "")}" onclick="selectPickerEffort('${esc(entry.key)}','${esc(o.value)}')">
+              <div class="mp-row-main"><span class="mp-row-title">${esc(o.label)}</span></div>
+              <span class="mp-row-right">${isAct ? "✓" : ""}</span>
+            </div>
+          `;
+        }).join("");
+      }
+
+      document.getElementById("mpCtxMaxBadge").textContent = `上限 ${caps.max_context_label || formatCtxKM(caps.max_context_window || 128000)}`;
+      const ctxOpts = [...(caps.context_options || [])];
+      if (!ctxOpts.some(c => c.tokens === pref.context_window)) {
+        ctxOpts.push({ tokens: pref.context_window, label: formatCtxKM(pref.context_window) });
+        ctxOpts.sort((a, b) => a.tokens - b.tokens);
+      }
+      document.getElementById("mpCtxGrid").innerHTML = ctxOpts.map(c => `
+        <button class="mp-ctx-chip ${pref.context_window === c.tokens ? "active" : ""}"
+                onclick="selectPickerCtx('${esc(entry.key)}',${c.tokens})">${esc(c.label)}</button>
+      `).join("");
+
+      document.getElementById("mpDocNote").textContent = caps.doc_note || "";
+    }
+
+    function selectPickerModel(key) {
+      state.activeModelKey = key;
+      state.pickerHoverKey = key;
+      persistModelPrefs();
+      renderComposerModelTrigger();
+      renderModelPicker();
+    }
+
+    function selectPickerEffort(key, effortVal) {
+      state.activeModelKey = key;
+      state.pickerHoverKey = key;
+      state.modelPrefs[key] = { ...(state.modelPrefs[key] || {}), effort: effortVal };
+      persistModelPrefs();
+      renderComposerModelTrigger();
+      renderModelPicker();
+    }
+
+    function selectPickerCtx(key, tokens) {
+      state.activeModelKey = key;
+      state.pickerHoverKey = key;
+      state.modelPrefs[key] = { ...(state.modelPrefs[key] || {}), context_window: tokens };
+      persistModelPrefs();
+      renderComposerModelTrigger();
+      renderModelPicker();
+    }
+
+    function applyCapsToForm(caps, preferredEffort, preferredCtxTokens) {
+      if (!caps) return;
+      state.formCaps = caps;
+      const effSel = document.getElementById("mEffort");
+      const opts = caps.effort_options || [];
+      if (!caps.supports_effort || !opts.length) {
+        effSel.innerHTML = `<option value="">不支持调节（按官方默认）</option>`;
+        effSel.value = "";
+        effSel.disabled = true;
+      } else {
+        effSel.disabled = false;
+        effSel.innerHTML = `<option value="">官方默认 (${esc(formatEffortShort(caps.default_effort, caps))})</option>` +
+          opts.map(o => `<option value="${esc(o.value)}">${esc(o.label)} · ${esc(o.desc)}</option>`).join("");
+        const want = String(preferredEffort || "").toLowerCase();
+        effSel.value = opts.some(o => o.value === want) ? want : (caps.default_effort || "");
+      }
+
+      if (preferredCtxTokens) setFormCtxFromTokens(preferredCtxTokens);
+      const chipsBox = document.getElementById("mCtxChips");
+      chipsBox.innerHTML = (caps.context_options || []).map(c =>
+        `<button type="button" onclick="setFormCtxFromTokens(${c.tokens})">${esc(c.label)}</button>`
+      ).join("");
+
+      const hint = document.getElementById("mCapHint");
+      if (hint) {
+        hint.textContent = `[${caps.family_label}] 上下文上限 ${caps.max_context_label}。${caps.doc_note}`;
+      }
+    }
+
+    function scheduleCapSync() {
+      if (state.capSyncTimer) clearTimeout(state.capSyncTimer);
+      state.capSyncTimer = setTimeout(async () => {
+        const model = document.getElementById("mModel").value.trim();
+        const provider = document.getElementById("mProvider").value.trim();
+        const baseUrl = document.getElementById("mBaseUrl").value.trim();
+        if (!model && !provider && !baseUrl) return;
+        try {
+          const curEffort = document.getElementById("mEffort").value;
+          const res = await api(`/api/models/capabilities?model=${encodeURIComponent(model)}&provider=${encodeURIComponent(provider)}&base_url=${encodeURIComponent(baseUrl)}`);
+          applyCapsToForm(res.capabilities, curEffort, null);
+        } catch {}
+      }, 240);
+    }
+
+    async function loadModelsPanel() {
+      try {
+        const [mRes, pRes] = await Promise.all([api("/api/models"), api("/api/models/presets")]);
+        state.models = mRes.models || [];
+        state.kernelDefaultModel = mRes.kernel_default_model || "MiniMax-M4";
+        state.kernelDefault = mRes.kernel_default || pRes.kernel_default || null;
+        state.modelPresets = pRes.presets || [];
+
+        // 若用户未手动切换过模型且存在默认自定义模型，自动指向该默认模型
+        const entries = getAllModelEntries();
+        if (!entries.some(e => e.key === state.activeModelKey)) {
+          const defCustom = state.models.find(m => m.is_default);
+          state.activeModelKey = defCustom ? defCustom.config_id : "__kernel__";
+        }
+        renderComposerModelTrigger();
+        if (state.pickerOpen) renderModelPicker();
+
+        document.getElementById("pillModels").textContent = state.models.length;
+        document.getElementById("modelCountLabel").textContent = state.models.length;
+        const kd = pRes.kernel_default;
+        document.getElementById("kernelDefaultBanner").textContent =
+          `内核 .env 默认底座：${kd.model} · 上下文 ${kd.context_window_label || formatCtxKM(kd.context_window)} (${kd.base_url}，Key: ${kd.api_key_masked})`;
+
+        // 预设按钮
+        document.getElementById("modelPresetsRow").innerHTML = state.modelPresets.map((pr, i) =>
+          `<button class="sm" onclick="applyModelPreset(${i})">${esc(pr.provider)}</button>`
+        ).join("");
+
+        // 首次打开时用默认预设能力初始化下拉框
+        if (!state.formCaps && state.modelPresets.length) {
+          applyCapsToForm(state.modelPresets[0].capabilities, state.modelPresets[0].reasoning_effort, state.modelPresets[0].context_window);
+        }
+
+        // 已保存模型卡片
+        const listBox = document.getElementById("modelsListBox");
+        if (!state.models.length) {
+          listBox.innerHTML = `<div style="color:var(--muted);font-size:12.5px">尚未添加自定义模型，当前默认使用内核 .env 中的 ${esc(state.kernelDefaultModel)}（${esc(kd.context_window_label || "1M")}）。</div>`;
+          return;
+        }
+        listBox.innerHTML = state.models.map(m => `
+          <div style="border:1px solid ${m.is_default ? "var(--accent)" : "var(--border)"};border-radius:8px;padding:10px 12px;background:var(--surface-alt)">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+              <strong>${esc(m.name)}</strong>
+              <div>${m.is_default ? `<span class="badge ok">当前默认</span>` : ""} <span class="badge">${esc(m.provider)}</span></div>
+            </div>
+            <div class="mono" style="color:var(--muted);margin:4px 0">${esc(m.model)} · ${esc(m.protocol)} · 上下文 ${esc(m.context_window_label || formatCtxKM(m.context_window))} ${m.reasoning_effort ? "· 思考 " + esc(formatEffortShort(m.reasoning_effort, m.capabilities)) : ""}</div>
+            <div class="mono" style="font-size:11px;color:var(--faint)">${esc(m.base_url)} · Key: ${esc(m.api_key_masked)}</div>
+            <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+              ${!m.is_default ? `<button class="sm primary" onclick="setDefaultModel('${m.config_id}')">设为默认</button>` : ""}
+              <button class="sm" onclick="editModelConfig('${m.config_id}')">编辑</button>
+              <button class="sm" onclick="testModelConn('${m.config_id}')">测试连接</button>
+              <button class="sm danger" onclick="deleteModelConfig('${m.config_id}')">删除</button>
+            </div>
+            <div id="mtest-${m.config_id}" style="font-size:12px;margin-top:5px"></div>
+          </div>
+        `).join("");
+      } catch {}
+    }
+
+    function applyModelPreset(idx) {
+      const pr = state.modelPresets[idx];
+      if (!pr) return;
+      document.getElementById("mName").value = `${pr.provider} (${pr.model})`;
+      document.getElementById("mProvider").value = pr.provider;
+      document.getElementById("mProtocol").value = pr.protocol;
+      document.getElementById("mBaseUrl").value = pr.base_url;
+      document.getElementById("mModel").value = pr.model;
+      applyCapsToForm(pr.capabilities, pr.reasoning_effort || "", pr.context_window || 128000);
+    }
+
+    function resetModelForm() {
+      document.getElementById("mEditId").value = "";
+      document.getElementById("modelFormTitle").textContent = "新增模型配置";
+      ["mName", "mProvider", "mBaseUrl", "mApiKey", "mModel"].forEach(id => document.getElementById(id).value = "");
+      document.getElementById("mProtocol").value = "chat_completions";
+      setFormCtxFromTokens(128000);
+      document.getElementById("modelFormMsg").textContent = "";
+      if (state.modelPresets.length) {
+        applyCapsToForm(state.modelPresets[0].capabilities, "", 128000);
+      }
+    }
+
+    function editModelConfig(cid) {
+      const m = state.models.find(x => x.config_id === cid);
+      if (!m) return;
+      document.getElementById("mEditId").value = m.config_id;
+      document.getElementById("modelFormTitle").textContent = `编辑模型：${m.name}`;
+      document.getElementById("mName").value = m.name;
+      document.getElementById("mProvider").value = m.provider;
+      document.getElementById("mProtocol").value = m.protocol;
+      document.getElementById("mBaseUrl").value = m.base_url;
+      document.getElementById("mModel").value = m.model;
+      document.getElementById("mApiKey").value = "";
+      applyCapsToForm(m.capabilities, m.reasoning_effort || "", m.context_window);
+    }
+
+    async function saveModelConfig() {
+      const editId = document.getElementById("mEditId").value.trim();
+      const msgEl = document.getElementById("modelFormMsg");
+      const effEl = document.getElementById("mEffort");
+      const payload = {
+        name: document.getElementById("mName").value.trim(),
+        provider: document.getElementById("mProvider").value.trim() || "自定义",
+        protocol: document.getElementById("mProtocol").value,
+        base_url: document.getElementById("mBaseUrl").value.trim(),
+        api_key: document.getElementById("mApiKey").value,
+        model: document.getElementById("mModel").value.trim(),
+        reasoning_effort: effEl.disabled ? null : (effEl.value || null),
+        context_window: readFormCtxString(),
+      };
+      try {
+        if (editId) {
+          await api(`/api/models/${editId}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+          msgEl.style.color = "var(--ok)"; msgEl.textContent = "模型配置已更新。";
+        } else {
+          await api("/api/models", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+          msgEl.style.color = "var(--ok)"; msgEl.textContent = "已新增模型配置。";
+        }
+        resetModelForm();
+        await loadModelsPanel();
+      } catch (e) { msgEl.style.color = "var(--err)"; msgEl.textContent = e.message; }
+    }
+
+    async function setDefaultModel(cid) {
+      await api(`/api/models/${cid}/default`, { method: "POST" });
+      state.activeModelKey = cid;
+      persistModelPrefs();
+      await loadModelsPanel();
+    }
+    async function deleteModelConfig(cid) {
+      await api(`/api/models/${cid}`, { method: "DELETE" });
+      delete state.modelPrefs[cid];
+      if (state.activeModelKey === cid) state.activeModelKey = "__kernel__";
+      persistModelPrefs();
+      await loadModelsPanel();
+    }
+    async function testModelConn(cid) {
+      const out = document.getElementById(`mtest-${cid}`);
+      out.style.color = "var(--muted)"; out.textContent = "正在发 1-token 探针测试连接...";
+      try {
+        const res = await api(`/api/models/${cid}/test`, { method: "POST" });
+        out.style.color = res.ok ? "var(--ok)" : "var(--err)";
+        out.textContent = res.detail;
+      } catch (e) { out.style.color = "var(--err)"; out.textContent = e.message; }
+    }
+
+    /* ================= 5. Local Skills Explorer ================= */
+    async function loadSkillsPanel() {
+      const q = document.getElementById("skillSearchInput").value.trim();
+      const res = await api(`/api/skills?q=${encodeURIComponent(q)}`);
+      const skills = res.skills || [];
+      if (!q) document.getElementById("pillSkills").textContent = skills.length;
+      document.getElementById("skillsListBox").innerHTML = skills.map(s => `
+        <div class="chat-row ${state.selectedSkillName === s.name ? "active" : ""}" style="flex-direction:column;align-items:flex-start;gap:2px" onclick="previewSkill('${esc(s.name)}')">
+          <div style="width:100%;display:flex;justify-content:space-between;align-items:center">
+            <strong class="mono" style="color:var(--accent)">${esc(s.name)}</strong>
+            <span class="badge">${esc(s.source_root)}</span>
+          </div>
+          <div style="font-size:11.5px;color:var(--muted);width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.description)}</div>
+        </div>
+      `).join("") || `<div style="color:var(--muted)">未找到匹配的本地技能。</div>`;
+    }
+
+    async function previewSkill(name) {
+      state.selectedSkillName = name;
+      const res = await api(`/api/skills/${encodeURIComponent(name)}`);
+      const sk = res.skill;
+      document.getElementById("skillPreviewTitle").textContent = `${sk.name} (${sk.skill_md_path})`;
+      document.getElementById("skillPreviewBody").textContent = sk.content;
+      document.getElementById("btnUseSkill").classList.remove("hidden");
+    }
+
+    function useSelectedSkill() {
+      if (!state.selectedSkillName) return;
+      switchTab("workbench");
+      const inp = document.getElementById("promptInput");
+      inp.value = `/skill ${state.selectedSkillName} `;
+      inp.focus();
+    }
+
+    /* ================= 6. Workspaces, Right File Tree & Local Directory Browser ================= */
+    async function loadWorkspaces() {
+      try {
+        const res = await api("/api/workspace/list");
+        state.workspaces = res.workspaces || [];
+        state.activeWorkspace = res.active;
+        const sel = document.getElementById("wsSelect");
+        sel.innerHTML = state.workspaces.map(w =>
+          `<option value="${w.workspace_id}" ${w.is_active ? "selected" : ""}>${esc(w.name)} (${esc(w.root_path)})</option>`
+        ).join("");
+        document.getElementById("pillWsName").textContent = (res.active && res.active.name) || "项目";
+        const chromeEl = document.getElementById("chromeWsPath");
+        if (chromeEl && res.active) {
+          chromeEl.textContent = `当前工作区：${res.active.name} (${res.active.root_path})`;
+        }
+        await loadWorkspaceTree("");
+      } catch {}
+    }
+
+    async function switchWorkspace(wsId) {
+      await api(`/api/workspace/${wsId}/activate`, { method: "POST" });
+      await loadWorkspaces();
+      await loadTerminalState();
+    }
+
+    function _setModalDirTarget(pathVal) {
+      const p = (pathVal || "").trim();
+      state.browseSelectedPath = p;
+      if (state.wsModalMode === "attach") {
+        document.getElementById("wsAttachPath").value = p;
+      } else {
+        document.getElementById("wsCreateParent").value = p;
+        updateWsCreatePreview();
+      }
+    }
+
+    function updateWsCreatePreview() {
+      const prevEl = document.getElementById("wsCreatePreview");
+      if (!prevEl) return;
+      const parent = document.getElementById("wsCreateParent").value.trim();
+      const folder = document.getElementById("wsCreateFolder").value.trim();
+      if (!folder) {
+        prevEl.textContent = parent ? `将在 ${parent} 下新建项目目录` : "请先选择父目录并输入新项目文件夹名";
+        return;
+      }
+      const sep = parent.endsWith("\\") || parent.endsWith("/") ? "" : "\\";
+      prevEl.textContent = parent ? `将创建并打开：${parent}${sep}${folder}` : `将在当前工作区上级目录下创建：${folder}`;
+    }
+
+    async function browseHostDir(targetPath = "") {
+      const listEl = document.getElementById("dirBrowseList");
+      const curEl = document.getElementById("dirBrowseCurrent");
+      const errEl = document.getElementById("wsModalErr");
+      errEl.textContent = "";
+      listEl.innerHTML = `<div style="padding:10px;color:var(--muted);font-size:12px">正在读取本机目录...</div>`;
+      try {
+        const res = await api(`/api/workspace/browse?path=${encodeURIComponent(targetPath)}`);
+        state.browseCurrentPath = res.current_path || "";
+        state.browseParentPath = res.parent_path || "";
+        state.browseDrives = res.drives || [];
+        state.browseShortcuts = res.shortcuts || [];
+        state.browseDirs = res.dirs || [];
+
+        curEl.textContent = state.browseCurrentPath || "此电脑（磁盘根目录）";
+        if (state.browseCurrentPath) {
+          _setModalDirTarget(state.browseCurrentPath);
+        }
+
+        // 快捷盘符与常用目录按钮
+        const driveBtns = state.browseDrives.map((d, i) =>
+          `<button type="button" class="sm" onclick="jumpHostDrive(${i})">${esc(d)}</button>`
+        ).join("");
+        const scBtns = state.browseShortcuts.map((s, i) =>
+          `<button type="button" class="sm" onclick="jumpHostShortcut(${i})">${esc(s.label)}</button>`
+        ).join("");
+        document.getElementById("dirShortcuts").innerHTML =
+          `<span style="font-size:11px;color:var(--muted);font-weight:600">磁盘：</span>${driveBtns}` +
+          `<span style="font-size:11px;color:var(--muted);font-weight:600;margin-left:6px">常用：</span>${scBtns}`;
+
+        renderHostDirList();
+      } catch (e) {
+        errEl.textContent = e.message;
+        listEl.innerHTML = `<div style="padding:10px;color:var(--err);font-size:12px">${esc(e.message)}</div>`;
+      }
+    }
+
+    function renderHostDirList() {
+      const listEl = document.getElementById("dirBrowseList");
+      if (!state.browseDirs.length) {
+        listEl.innerHTML = `<div style="padding:10px;color:var(--faint);font-size:12px">该目录下没有子文件夹（可直接点击上方「选用当前目录」）。</div>`;
+        return;
+      }
+      listEl.innerHTML = state.browseDirs.map((d, i) => {
+        const isSel = state.browseSelectedPath && state.browseSelectedPath.toLowerCase() === d.path.toLowerCase();
+        return `
+          <div class="dir-row ${isSel ? "selected" : ""}" onclick="clickHostDir(${i})" ondblclick="enterHostDir(${i})">
+            <span class="dir-row-name">[DIR] ${esc(d.name)}</span>
+            <button type="button" class="sm" onclick="event.stopPropagation();enterHostDir(${i})">进入 ›</button>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function clickHostDir(idx) {
+      const item = state.browseDirs[idx];
+      if (!item) return;
+      if (item.is_drive) { browseHostDir(item.path); return; }
+      _setModalDirTarget(item.path);
+      renderHostDirList();
+    }
+
+    function enterHostDir(idx) {
+      const item = state.browseDirs[idx];
+      if (!item) return;
+      browseHostDir(item.path);
+    }
+
+    function jumpHostDrive(idx) {
+      const d = state.browseDrives[idx];
+      if (d) browseHostDir(d);
+    }
+
+    function jumpHostShortcut(idx) {
+      const sc = state.browseShortcuts[idx];
+      if (sc) browseHostDir(sc.path);
+    }
+
+    function browseHostGoUp() {
+      if (!state.browseCurrentPath) return;
+      browseHostDir(state.browseParentPath || "");
+    }
+
+    function useCurrentBrowsedDir() {
+      if (!state.browseCurrentPath) return;
+      _setModalDirTarget(state.browseCurrentPath);
+      renderHostDirList();
+    }
+
+    async function pickNativeHostDir() {
+      const errEl = document.getElementById("wsModalErr");
+      errEl.textContent = "";
+      const initDir = state.browseCurrentPath || (state.activeWorkspace ? state.activeWorkspace.root_path : "");
+      try {
+        const res = await api("/api/workspace/pick-native", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            initial_dir: initDir,
+            title: state.wsModalMode === "attach" ? "选择要插入的项目文件夹" : "选择新建项目的父目录",
+          }),
+        });
+        if (!res.available) {
+          errEl.textContent = res.detail || "当前环境无法弹出系统窗口，请直接在下方目录浏览器点选。";
+          return;
+        }
+        if (res.path) {
+          _setModalDirTarget(res.path);
+          await browseHostDir(res.path);
+        }
+      } catch (e) {
+        errEl.textContent = e.message;
+      }
+    }
+
+    function openWsModal(mode) {
+      state.wsModalMode = mode;
+      document.getElementById("wsModalErr").textContent = "";
+      document.getElementById("wsModalTitle").textContent = mode === "attach" ? "插入已有本地项目目录" : "新建项目目录并打开";
+      document.getElementById("wsAttachFields").classList.toggle("hidden", mode !== "attach");
+      document.getElementById("wsCreateFields").classList.toggle("hidden", mode !== "create");
+      document.getElementById("wsModal").classList.add("open");
+      const startPath = state.activeWorkspace ? state.activeWorkspace.root_path : "";
+      browseHostDir(startPath);
+      if (mode === "create") updateWsCreatePreview();
+    }
+    function closeWsModal() { document.getElementById("wsModal").classList.remove("open"); }
+
+    async function submitWsModal() {
+      const errEl = document.getElementById("wsModalErr");
+      errEl.textContent = "";
+      try {
+        if (state.wsModalMode === "attach") {
+          await api("/api/workspace/attach", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              root_path: document.getElementById("wsAttachPath").value.trim(),
+              name: document.getElementById("wsAttachName").value.trim(),
+            }),
+          });
+        } else {
+          await api("/api/workspace/create", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              folder_name: document.getElementById("wsCreateFolder").value.trim(),
+              parent_dir: document.getElementById("wsCreateParent").value.trim(),
+              init_readme: true,
+            }),
+          });
+        }
+        closeWsModal();
+        await loadWorkspaces();
+        await loadTerminalState();
+      } catch (e) { errEl.textContent = e.message; }
+    }
+
+    async function loadWorkspaceTree(relPath = "") {
+      try {
+        const res = await api(`/api/workspace/tree?rel_path=${encodeURIComponent(relPath)}`);
+        state.treeRelPath = res.rel_path || "";
+        document.getElementById("treePathLabel").textContent = "/" + state.treeRelPath;
+        document.getElementById("treeList").innerHTML = (res.entries || []).map(it => `
+          <div class="tree-item ${it.is_dir ? "dir" : ""}" onclick="${it.is_dir ? `loadWorkspaceTree('${esc(it.rel_path)}')` : `openWorkspaceFile('${esc(it.rel_path)}')`}">
+            <span class="tree-item-name">${it.is_dir ? "[DIR] " : ""}${esc(it.name)}</span>
+            ${!it.is_dir ? `<span style="font-size:10.5px;color:var(--faint)">${it.size > 1024 ? (it.size / 1024).toFixed(1) + "K" : it.size + "B"}</span>` : ""}
+          </div>
+        `).join("") || `<div style="color:var(--faint);font-size:12px;padding:8px">目录为空</div>`;
+      } catch {}
+    }
+
+    function treeGoUp() {
+      if (!state.treeRelPath) return;
+      const parts = state.treeRelPath.split("/");
+      parts.pop();
+      loadWorkspaceTree(parts.join("/"));
+    }
+
+    async function openWorkspaceFile(relPath) {
+      try {
+        const res = await api(`/api/workspace/file?rel_path=${encodeURIComponent(relPath)}`);
+        state.openFileRelPath = res.rel_path;
+        document.getElementById("editorFileTitle").textContent = `编辑文件：${res.rel_path}`;
+        document.getElementById("fileEditorArea").value = res.content;
+        document.getElementById("btnSaveFile").disabled = false;
+        document.getElementById("fileEditorStatus").textContent = `已加载 ${res.size} 字节。`;
+        switchTab("files");
+      } catch (e) {
+        document.getElementById("fileEditorStatus").textContent = e.message;
+        switchTab("files");
+      }
+    }
+
+    async function saveOpenFile() {
+      if (!state.openFileRelPath) return;
+      const content = document.getElementById("fileEditorArea").value;
+      const res = await api("/api/workspace/file", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rel_path: state.openFileRelPath, content, is_dir: false }),
+      });
+      document.getElementById("fileEditorStatus").textContent = `已保存 ${res.rel_path}（${res.size} 字节）。`;
+      loadWorkspaceTree(state.treeRelPath);
+    }
+
+    async function promptNewFile(isDir) {
+      const name = window.prompt(isDir ? "输入新文件夹名：" : "输入新文件名（如 notes.py）：");
+      if (!name || !name.trim()) return;
+      const rel = state.treeRelPath ? `${state.treeRelPath}/${name.trim()}` : name.trim();
+      await api("/api/workspace/file", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rel_path: rel, content: "", is_dir: isDir }),
+      });
+      await loadWorkspaceTree(state.treeRelPath);
+      if (!isDir) openWorkspaceFile(rel);
+    }
+
+    function sendOpenFileToChat() {
+      if (!state.openFileRelPath) return;
+      const txt = document.getElementById("fileEditorArea").value.slice(0, 6000);
+      switchTab("workbench");
+      const inp = document.getElementById("promptInput");
+      inp.value = `请帮我分析项目文件 \`${state.openFileRelPath}\`：\n\`\`\`\n${txt}\n\`\`\`\n`;
+      inp.focus();
+    }
+
+    /* ================= 7. Integrated Control Terminal ================= */
+    function initTerminalEvents() {
+      const inp = document.getElementById("termCmdInput");
+      inp.addEventListener("keydown", e => {
+        if (e.key === "Enter") { e.preventDefault(); runTerminalCmd(); }
+        else if (e.key === "ArrowUp" && state.termHistory.length) {
+          e.preventDefault();
+          state.termHistIdx = Math.max(0, state.termHistIdx - 1);
+          inp.value = state.termHistory[state.termHistIdx] || "";
+        } else if (e.key === "ArrowDown" && state.termHistory.length) {
+          e.preventDefault();
+          state.termHistIdx = Math.min(state.termHistory.length, state.termHistIdx + 1);
+          inp.value = state.termHistory[state.termHistIdx] || "";
+        }
+      });
+    }
+
+    async function loadTerminalState() {
+      try {
+        const res = await api("/api/terminal/state");
+        document.getElementById("termCwdLabel").textContent = res.cwd;
+        state.termHistory = (res.history || []).map(h => h.command);
+        state.termHistIdx = state.termHistory.length;
+      } catch {}
+    }
+
+    function runQuickCmd(cmd) {
+      document.getElementById("termCmdInput").value = cmd;
+      runTerminalCmd();
+    }
+    function clearTerminal() { document.getElementById("termScreen").textContent = ""; }
+
+    async function runTerminalCmd() {
+      const inp = document.getElementById("termCmdInput");
+      const cmd = inp.value.trim();
+      if (!cmd) return;
+      inp.value = "";
+      state.termHistory.push(cmd);
+      state.termHistIdx = state.termHistory.length;
+
+      const screen = document.getElementById("termScreen");
+      const shell = document.getElementById("termShellSelect").value;
+      const head = document.createElement("div");
+      head.className = "term-cmd-line";
+      head.textContent = `[${document.getElementById("termCwdLabel").textContent}]> ${cmd}`;
+      screen.appendChild(head);
+      document.getElementById("termRunBtn").disabled = true;
+
+      try {
+        const res = await api("/api/terminal/exec", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ command: cmd, shell }),
+        });
+        document.getElementById("termCwdLabel").textContent = res.cwd;
+        if (res.stdout) { const d = document.createElement("div"); d.textContent = res.stdout; screen.appendChild(d); }
+        if (res.stderr) { const d = document.createElement("div"); d.className = "term-err"; d.textContent = res.stderr; screen.appendChild(d); }
+        const foot = document.createElement("div");
+        foot.style.color = res.returncode === 0 ? "#34d399" : "#f87171";
+        foot.textContent = `[exit=${res.returncode}, ${res.duration_sec}s]`;
+        screen.appendChild(foot);
+      } catch (e) {
+        const d = document.createElement("div"); d.className = "term-err"; d.textContent = e.message; screen.appendChild(d);
+      } finally {
+        document.getElementById("termRunBtn").disabled = false;
+        screen.scrollTop = screen.scrollHeight;
+      }
+    }
+
+    /* ================= 8. Built-in Browser ================= */
+    async function browserGo(captureScreenshot, pushHist = true) {
+      const url = document.getElementById("browserUrlInput").value.trim();
+      if (!url) return;
+      document.getElementById("browserStatusBadge").textContent = "加载中...";
+      try {
+        const res = await api("/api/browser/fetch", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url, capture_screenshot: captureScreenshot }),
+        });
+        state.browserPage = res;
+        document.getElementById("browserUrlInput").value = res.url;
+        if (pushHist) {
+          state.browserHistory = state.browserHistory.slice(0, state.browserHistIdx + 1);
+          state.browserHistory.push(res.url);
+          state.browserHistIdx = state.browserHistory.length - 1;
+        }
+        document.getElementById("browserVisualTitle").textContent = res.title;
+        document.getElementById("browserStatusBadge").textContent = `HTTP ${res.http_status}`;
+        document.getElementById("browserFrameBadge").textContent = res.screenshot_url ? "无头真实截图" : (res.iframe_allowed ? "支持 iframe" : "站点禁止 iframe（已正文抽取）");
+
+        const vis = document.getElementById("browserVisualBody");
+        if (res.screenshot_url) {
+          vis.innerHTML = `<a href="${res.screenshot_url}" target="_blank" style="width:100%;height:100%;display:block;overflow:auto"><img src="${res.screenshot_url}" style="width:100%;display:block" /></a>`;
+        } else if (res.iframe_allowed) {
+          vis.innerHTML = `<iframe src="${esc(res.url)}" style="width:100%;height:100%;border:none;background:#fff"></iframe>`;
+        } else {
+          vis.innerHTML = `<div style="padding:20px;text-align:center;color:var(--muted)">该网站设置了 X-Frame-Options/CSP 禁止 iframe 嵌套。<br/><br/><button class="primary" onclick="browserGo(true, false)">用本机 Chrome/Edge 拍真实页面截图</button></div>`;
+        }
+
+        const linksHtml = (res.links || []).slice(0, 15).map(l =>
+          `<div style="margin:3px 0"><a href="javascript:void(0)" onclick="document.getElementById('browserUrlInput').value='${esc(l.url)}';browserGo(false)">${esc(l.text)}</a></div>`
+        ).join("");
+        document.getElementById("browserReaderBody").innerHTML =
+          `<strong>${esc(res.title)}</strong>\n<div class="mono" style="color:var(--faint);margin-bottom:8px">${esc(res.url)}</div>` +
+          `<div>${esc(res.text_content)}</div>` +
+          (linksHtml ? `<hr style="border:none;border-top:1px solid var(--border);margin:12px 0"/><strong>页面快捷链接：</strong>${linksHtml}` : "");
+      } catch (e) {
+        document.getElementById("browserStatusBadge").textContent = "失败";
+        document.getElementById("browserReaderBody").textContent = e.message;
+      }
+    }
+
+    function browserNav(delta) {
+      const nxt = state.browserHistIdx + delta;
+      if (nxt < 0 || nxt >= state.browserHistory.length) return;
+      state.browserHistIdx = nxt;
+      document.getElementById("browserUrlInput").value = state.browserHistory[nxt];
+      browserGo(false, false);
+    }
+
+    function sendBrowserToAgent() {
+      if (!state.browserPage) return;
+      const p = state.browserPage;
+      switchTab("workbench");
+      const inp = document.getElementById("promptInput");
+      inp.value = `请基于以下内置浏览器抓取的网页内容回答我的问题：\n标题：${p.title}\n链接：${p.url}\n正文摘录：\n${(p.text_content || "").slice(0, 4000)}\n\n我的问题：`;
+      inp.focus();
+    }
+
+    /* ================= 9. External Agent Plugins Hub ================= */
+    async function loadPluginsPanel() {
+      try {
+        const res = await api("/api/plugins");
+        state.plugins = res.plugins || [];
+        document.getElementById("pillPlugins").textContent = state.plugins.length;
+        document.getElementById("pluginsCardGrid").innerHTML = state.plugins.map(p => `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+              <strong>${esc(p.display_name)} <span class="mono" style="color:var(--muted)">(${esc(p.plugin_id)})</span></strong>
+              <span class="badge ${p.available ? "ok" : "warn"}">${p.available ? "已就绪" : "待配置/安装"}</span>
+            </div>
+            <div style="font-size:12.5px;color:var(--muted);margin-bottom:6px">${esc(p.description)}</div>
+            <div class="mono" style="font-size:11.5px;color:var(--faint);margin-bottom:8px">协议=${esc(p.kind)} · ${esc(p.status_note)}</div>
+            <div style="display:flex;gap:6px">
+              <button class="sm" onclick="fillPluginForm('${esc(p.plugin_id)}')">配置</button>
+              <button class="sm primary" onclick="quickUsePluginInChat('${esc(p.plugin_id)}')">在对话用 /plugin</button>
+              <button class="sm danger" onclick="deletePlugin('${esc(p.plugin_id)}')">删除</button>
+            </div>
+          </div>
+        `).join("");
+
+        document.getElementById("plInvokeSelect").innerHTML = state.plugins.map(p =>
+          `<option value="${esc(p.plugin_id)}">${esc(p.display_name)} (${p.available ? "就绪" : "待配置"})</option>`
+        ).join("");
+      } catch {}
+    }
+
+    function fillPluginForm(pid) {
+      const p = state.plugins.find(x => x.plugin_id === pid);
+      if (!p) return;
+      document.getElementById("plId").value = p.plugin_id;
+      document.getElementById("plName").value = p.display_name;
+      document.getElementById("plKind").value = p.kind;
+      document.getElementById("plExe").value = p.executable || "";
+      document.getElementById("plArgs").value = (p.args_template || []).join(" ");
+      document.getElementById("plBaseUrl").value = p.base_url || "";
+      document.getElementById("plModel").value = p.model || "";
+      document.getElementById("plApiKey").value = "";
+      document.getElementById("plDesc").value = p.description || "";
+    }
+
+    function quickUsePluginInChat(pid) {
+      switchTab("workbench");
+      const inp = document.getElementById("promptInput");
+      inp.value = `/plugin ${pid} `;
+      inp.focus();
+    }
+
+    async function savePluginConfig() {
+      const msgEl = document.getElementById("plSaveMsg");
+      const rawArgs = document.getElementById("plArgs").value.trim();
+      const payload = {
+        plugin_id: document.getElementById("plId").value.trim(),
+        display_name: document.getElementById("plName").value.trim(),
+        kind: document.getElementById("plKind").value,
+        executable: document.getElementById("plExe").value.trim(),
+        args_template: rawArgs ? rawArgs.split(/\s+/) : [],
+        base_url: document.getElementById("plBaseUrl").value.trim(),
+        model: document.getElementById("plModel").value.trim(),
+        api_key: document.getElementById("plApiKey").value,
+        api_key_env: document.getElementById("plApiEnv").value.trim(),
+        description: document.getElementById("plDesc").value.trim(),
+        enabled: true,
+      };
+      try {
+        await api("/api/plugins", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+        msgEl.style.color = "var(--ok)"; msgEl.textContent = "插件配置已保存。";
+        await loadPluginsPanel();
+        await loadSlashCommands();
+      } catch (e) { msgEl.style.color = "var(--err)"; msgEl.textContent = e.message; }
+    }
+
+    async function deletePlugin(pid) {
+      await api(`/api/plugins/${encodeURIComponent(pid)}`, { method: "DELETE" });
+      await loadPluginsPanel();
+      await loadSlashCommands();
+    }
+
+    async function invokePluginNow() {
+      const pid = document.getElementById("plInvokeSelect").value;
+      const prompt = document.getElementById("plInvokePrompt").value.trim();
+      const out = document.getElementById("plInvokeOut");
+      if (!pid || !prompt) return;
+      out.textContent = `正在调用 ${pid}...`;
+      document.getElementById("btnInvokePlugin").disabled = true;
+      try {
+        const res = await api(`/api/plugins/${encodeURIComponent(pid)}/invoke`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt }),
+        });
+        const r = res.result || {};
+        out.textContent = r.ok ? `[OK, ${r.duration_sec}s]\n${r.output}` : `[FAIL, ${r.duration_sec}s]\n${r.error}\n${r.stderr || ""}`;
+      } catch (e) { out.textContent = e.message; }
+      finally { document.getElementById("btnInvokePlugin").disabled = false; }
+    }
+
+    /* ================= 10. Dashboard / RAG / System ================= */
+    async function refreshDashboard() {
+      try {
+        const data = await api("/api/dashboard/overview");
+        document.getElementById("pillRuns").textContent = (data.runs || []).length;
+        document.getElementById("pillPapers").textContent = (data.diagrams || []).length + (data.manuscripts || []).length;
+        document.getElementById("pillDocs").textContent = data.knowledge_doc_count || 0;
+        document.getElementById("pillBench").textContent = (data.benchmark && data.benchmark.total_tasks) || 0;
+        renderRunsPanel(data.runs || []);
+        renderPapersPanel(data.diagrams || [], data.manuscripts || []);
+        renderSystemPanel(data);
+      } catch {}
+    }
+
+    function renderRunsPanel(runs) {
+      const box = document.getElementById("runsContainer");
+      if (!runs.length) { box.innerHTML = `<div class="card">暂无沙盒实验落盘产物。运行一次求解后此处将自动展示指标与高分曲线图。</div>`; return; }
+      box.innerHTML = `<div class="grid-2">${runs.map(r => `
+        <div class="card">
+          <h3>Run: <span class="mono">${esc(r.run_id)}</span></h3>
+          <pre class="mono" style="background:var(--surface-alt);padding:8px;border-radius:6px;overflow:auto;max-height:130px">${esc(JSON.stringify(r.metrics, null, 2))}</pre>
+          <div class="thumb-grid">${(r.figures || []).map(fp => `
+            <div class="thumb-box"><a href="${artifactUrl(fp)}" target="_blank"><img src="${artifactUrl(fp)}" /></a><div class="thumb-cap">${esc(fp.split(/[\\/]/).pop())}</div></div>
+          `).join("")}</div>
+        </div>
+      `).join("")}</div>`;
+    }
+
+    function renderPapersPanel(diagrams, manuscripts) {
+      const box = document.getElementById("papersContainer");
+      const diagHtml = diagrams.length ? diagrams.map(d => `
+        <div class="card">
+          <h3>框架图：${esc(d.name)}</h3>
+          ${d.png_path ? `<a href="${artifactUrl(d.png_path)}" target="_blank"><img src="${artifactUrl(d.png_path)}" style="width:100%;max-height:220px;object-fit:contain;border:1px solid var(--border);border-radius:6px;background:#fff" /></a>` : ""}
+          <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+            <a href="${artifactUrl(d.pptx_path, true)}"><button class="primary sm">下载 .pptx</button></a>
+            ${d.pdf_path ? `<a href="${artifactUrl(d.pdf_path)}" target="_blank"><button class="sm">预览 PDF</button></a>` : ""}
+          </div>
+        </div>
+      `).join("") : `<div class="card">暂无学术框架图产物。</div>`;
+
+      const msHtml = manuscripts.length ? manuscripts.map(m => `
+        <div class="card">
+          <h3>论文成稿：${esc(m.name)}</h3>
+          <iframe src="${artifactUrl(m.pdf_path)}" style="width:100%;height:300px;border:1px solid var(--border);border-radius:6px"></iframe>
+          <div style="margin-top:8px;display:flex;gap:8px">
+            <a href="${artifactUrl(m.pdf_path, true)}"><button class="primary sm">下载 PDF</button></a>
+            ${m.tex_path ? `<a href="${artifactUrl(m.tex_path, true)}"><button class="sm">下载 main.tex</button></a>` : ""}
+          </div>
+        </div>
+      `).join("") : `<div class="card">暂无 LaTeX 编译成稿。</div>`;
+
+      box.innerHTML = `<h3 style="margin:0 0 8px">学术框架图</h3><div class="grid-2" style="margin-bottom:16px">${diagHtml}</div><h3 style="margin:0 0 8px">LaTeX 论文成稿</h3><div class="grid-2">${msHtml}</div>`;
+    }
+
+    function renderSystemPanel(data) {
+      const mems = data.memories || [];
+      const mcps = data.mcp_servers || [];
+      const bench = data.benchmark || {};
+      document.getElementById("systemContainer").innerHTML = `
+        <div class="grid-2">
+          <div class="card">
+            <h3>DynOpt-Bench v1 基准套件状态</h3>
+            <div>一致性检验：<strong>${bench.passed ? "PASS" : "CHECK"}</strong> · 总题量 <strong>${bench.total_tasks || 0}</strong></div>
+            <pre class="mono" style="background:var(--surface-alt);padding:8px;border-radius:6px;margin-top:8px">${esc(JSON.stringify(bench.level_counts || {}, null, 2))}</pre>
+          </div>
+          <div class="card">
+            <h3>外部科研 MCP 服务清单</h3>
+            ${mcps.length ? mcps.map(m => `<div style="padding:5px 0;border-bottom:1px solid var(--border)"><strong>${esc(m.name)}</strong> · <span class="mono">${esc(m.transport)}</span> · ${m.enabled ? "已启用" : "已停用"}</div>`).join("") : "未配置外部 MCP 服务。"}
+          </div>
+          <div class="card" style="grid-column:1 / -1">
+            <h3>长期科研记忆（共 ${mems.length} 条）</h3>
+            ${mems.length ? mems.map(m => `<div style="padding:6px 0;border-bottom:1px solid var(--border)"><strong>[${esc(m.category)}] ${esc(m.key)}</strong>：${esc(m.content)}</div>`).join("") : "暂无长期记忆条目。"}
+          </div>
+        </div>
+      `;
+    }
+
+    function initDropzone() {
+      const dz = document.getElementById("dropzone");
+      ["dragenter", "dragover"].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add("dragover"); }));
+      ["dragleave", "drop"].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove("dragover"); }));
+      dz.addEventListener("drop", e => { if (e.dataTransfer.files.length) handleFileSelect(e.dataTransfer.files); });
+    }
+
+    async function handleFileSelect(files) {
+      const st = document.getElementById("uploadStatus");
+      for (const file of files) {
+        st.style.color = "var(--accent)"; st.textContent = `正在入库：${file.name} ...`;
+        const fd = new FormData();
+        fd.append("file", file); fd.append("corpus_type", "paper");
+        try {
+          const res = await api("/api/knowledge/upload", { method: "POST", body: fd });
+          st.style.color = "var(--ok)"; st.textContent = `入库成功：${res.ingest.cite_key}（${res.ingest.chunk_count} 切块）`;
+          await loadKnowledgeDocs(); refreshDashboard();
+        } catch (e) { st.style.color = "var(--err)"; st.textContent = `入库失败：${e.message}`; }
+      }
+    }
+
+    async function loadKnowledgeDocs() {
+      try {
+        const res = await api("/api/knowledge/documents");
+        document.getElementById("docTotalLabel").textContent = res.total;
+        document.getElementById("pillDocs").textContent = res.total;
+        document.getElementById("docTableBody").innerHTML = (res.documents || []).slice(0, 200).map(d => `
+          <tr><td class="mono">${esc(d.cite_key)}</td><td>${esc(d.title)}</td><td>${esc(d.corpus_type)}</td><td>${esc(d.file_type)}</td><td>${d.chunk_count}</td></tr>
+        `).join("");
+      } catch {}
+    }
+
+    async function runRagSearch() {
+      const q = document.getElementById("ragQuery").value.trim();
+      if (!q) return;
+      const out = document.getElementById("ragSearchOut");
+      out.textContent = "检索中...";
+      try {
+        const res = await api("/api/knowledge/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: q, top_k: 5 }) });
+        if (res.below_threshold) { out.innerHTML = `<div style="color:var(--warn)">未命中相关文献（最高分 ${res.top_score.toFixed(4)} 低于 0.05 闸门）。</div>`; return; }
+        out.innerHTML = (res.hits || []).map(h => `
+          <div style="padding:7px 0;border-bottom:1px solid var(--border)">
+            <div><strong>${esc(h.citation)}</strong> · <span class="mono">${h.score}</span></div>
+            <div style="font-size:12px;color:var(--muted);margin-top:3px">${esc(h.snippet)}</div>
+          </div>
+        `).join("");
+      } catch (e) { out.textContent = e.message; }
+    }
+
+    boot();
+  </script>
+</body>
+</html>

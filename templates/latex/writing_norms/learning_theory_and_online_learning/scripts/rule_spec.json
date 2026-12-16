@@ -1,0 +1,95 @@
+{
+  "norm_id": "learning_theory_and_online_learning",
+  "title": "第七类：学习理论与在线学习（率与界型）",
+  "abstract": {
+    "min_words": 120,
+    "recommended_min_words": 150,
+    "recommended_max_words": 230,
+    "max_words": 270,
+    "forbid_math": false,
+    "forbid_display_math": true,
+    "forbid_citations": true,
+    "require_rate_or_numeric_anchor": true,
+    "forbid_abstract_phrases": [
+      {
+        "pattern": "(?:experiments?|numerical\\s+results?)\\s+(?:show|demonstrate|verify|confirm)",
+        "message": "学习理论摘要忌用“实验表明（experiments show）”口吻，应聚焦问题设定、主界率与紧性结论。"
+      }
+    ]
+  },
+  "required_patterns": [
+    {
+      "id": "intro_roadmap",
+      "severity": "violation",
+      "label": "引言贡献与组织路线图",
+      "patterns": [
+        "remainder\\s+of\\s+(?:this|the)\\s+paper\\s+is\\s+organized",
+        "Section\\s+2\\b.*Section\\s+3\\b",
+        "Contributions"
+      ],
+      "fix_hint": "在引言列出带精确率的贡献条目，并给出各节组织路线图。"
+    },
+    {
+      "id": "numbered_assumptions",
+      "severity": "violation",
+      "label": "集中编号假设与前提说明",
+      "patterns": [
+        "\\\\begin\\{assumption\\}",
+        "\\bAssumption\\s+\\d+",
+        "\\(A1\\)|\\(H1\\)"
+      ],
+      "fix_hint": "在 Preliminaries 集中编号全部假设，并在每条假设后说明其必要性或能否去掉。"
+    },
+    {
+      "id": "upper_bound_theorem",
+      "severity": "violation",
+      "label": "主上界定理（含渐近率 O(.) / tilde O(.)）",
+      "patterns": [
+        "\\\\begin\\{theorem\\}",
+        "\\\\begin\\{proposition\\}"
+      ],
+      "fix_hint": "使用 theorem 环境给出显式依赖问题参数（T, K, d, rho 等）的主上界定理，并与既有界对照。"
+    },
+    {
+      "id": "lower_bound_or_tightness",
+      "severity": "violation",
+      "label": "配对下界/不可能性或紧性声明（lower bound / Omega / polylog / tight）",
+      "patterns": [
+        "lower\\s+bound",
+        "\\\\Omega\\s*\\(",
+        "polylog",
+        "minimax\\s+optimal",
+        "impossibility"
+      ],
+      "fix_hint": "补充与上界配对的下界/不可能性定理，或明确说明相对既有下界的紧性（如 up to polylogarithmic factors）。"
+    },
+    {
+      "id": "proof_and_appendix_structure",
+      "severity": "violation",
+      "label": "正文证明取舍与按对象命名的附录组织",
+      "patterns": [
+        "\\\\begin\\{proof\\}",
+        "Appendix\\s+[A-Z].*Proof\\s+of\\s+(?:Theorem|Lemma|Proposition)",
+        "Contents\\s+of\\s+Appendix|omitted\\s+proofs?.*appendix"
+      ],
+      "fix_hint": "正文保留核心引理证明并交代其余证明去处，附录开头给目录且每节标题标明所证定理/引理。"
+    },
+    {
+      "id": "open_problems_or_future",
+      "severity": "warning",
+      "label": "Open Problems / Future Directions 收束",
+      "patterns": [
+        "open\\s+problem",
+        "future\\s+(?:work|direction)",
+        "natural\\s+next\\s+step"
+      ],
+      "fix_hint": "在文末设置 Open problems / Future directions，列出 2 到 4 条具体的理论开放方向。"
+    }
+  ],
+  "forbidden_placeholders": [
+    "\\[DATA_NEEDED[^\\]]*\\]",
+    "\\[CITATION_NEEDED[^\\]]*\\]",
+    "\\bTODO\\b",
+    "\\bTBD\\b"
+  ]
+}

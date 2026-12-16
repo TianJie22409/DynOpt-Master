@@ -1,0 +1,110 @@
+{
+  "norm_id": "differential_and_mean_field_games",
+  "title": "第三类：微分博弈与平均场博弈（均衡与耦合系统型）",
+  "abstract": {
+    "min_words": 150,
+    "recommended_min_words": 180,
+    "recommended_max_words": 250,
+    "max_words": 280,
+    "forbid_math": true,
+    "forbid_citations": true,
+    "require_numeric_anchor": false
+  },
+  "required_patterns": [
+    {
+      "id": "intro_roadmap",
+      "severity": "violation",
+      "label": "引言末尾组织段/路线图（Section 2 ... Section 3 ...）",
+      "patterns": [
+        "remainder\\s+of\\s+(?:this|the)\\s+paper\\s+is\\s+organized",
+        "rest\\s+of\\s+(?:this|the)\\s+paper\\s+is\\s+organized",
+        "Section\\s+2\\b.*Section\\s+3\\b"
+      ],
+      "fix_hint": "在引言末段补写路线图段，写清模型、均衡分析、数值格式与算例各节分工。"
+    },
+    {
+      "id": "equilibrium_concept",
+      "severity": "violation",
+      "label": "明确界定均衡概念（Nash / 鞍点 / 反馈均衡 / MFNE）",
+      "patterns": [
+        "(?:Nash|saddle[\\-\\s]?point|mean[\\-\\s]?field|feedback|open[\\-\\s]?loop)\\s+equilibri",
+        "\\bMFNE\\b"
+      ],
+      "fix_hint": "在模型章明确定义均衡概念（Nash/鞍点/反馈/开环/MFNE），严禁不定义均衡就笼统写解。"
+    },
+    {
+      "id": "coupled_hjb_fpk",
+      "severity": "violation",
+      "label": "耦合前后向系统（HJB-FPK / Fokker-Planck / HJBI）",
+      "patterns": [
+        "HJB[\\-\\s/]+FPK",
+        "Fokker[\\-\\s]Planck",
+        "backward\\s+HJB.*forward\\s+FPK",
+        "HJBQVI|HJBI"
+      ],
+      "fix_hint": "在模型章显式写出后向 HJB 与前向 FPK 耦合系统，并点明两个扩散项符号相反及翻号后果。"
+    },
+    {
+      "id": "numbered_assumptions",
+      "severity": "violation",
+      "label": "集中编号假设（含正则性或 Lasry-Lions 单调性）",
+      "patterns": [
+        "\\\\begin\\{assumption\\}",
+        "\\(H1\\)",
+        "\\bAssumption\\s+1\\b",
+        "Lasry[\\-\\s]Lions\\s+monotonic"
+      ],
+      "fix_hint": "使用独立的 assumption 环境集中编号正则性、初值非负归一与 Lasry-Lions 单调性假设。"
+    },
+    {
+      "id": "theorem_and_proof",
+      "severity": "violation",
+      "label": "均衡/收敛主定理（Theorem / Proposition）",
+      "patterns": [
+        "\\\\begin\\{theorem\\}",
+        "\\\\begin\\{proposition\\}"
+      ],
+      "fix_hint": "使用 theorem/proposition 环境陈述唯一性、守恒/非负或收敛性定理，并配 proof 或附录证明指路。"
+    },
+    {
+      "id": "conservation_or_scheme_properties",
+      "severity": "violation",
+      "label": "质量守恒/密度非负定量审计或稳定性四性质/exploitability 分析",
+      "patterns": [
+        "mass\\s+conservation",
+        "nonnegativ",
+        "stability.*consistency.*monotonic",
+        "exploitability"
+      ],
+      "fix_hint": "对耦合 HJB-FPK 数值求解器显式审计总质量守恒与密度非负，并按 stability/consistency/monotonicity/convergence 顺序论证。"
+    },
+    {
+      "id": "model_limitations",
+      "severity": "violation",
+      "label": "模型局限坦诚讨论（Limitations）",
+      "patterns": [
+        "limitations?",
+        "non[\\-\\s]?monotone",
+        "finite[\\-\\s]N"
+      ],
+      "fix_hint": "在结论前或讨论节显式讨论模型局限（如单调性边界、同质主体极限或维数灾难）。"
+    },
+    {
+      "id": "future_work",
+      "severity": "warning",
+      "label": "具体 Future Work 扩张方向",
+      "patterns": [
+        "future\\s+work",
+        "future\\s+research",
+        "extend\\s+the\\s+(?:model|framework|analysis)"
+      ],
+      "fix_hint": "在结论末段补充多类玩家、非单调耦合、非马尔可夫或含跳切换系统等具体 future work。"
+    }
+  ],
+  "forbidden_placeholders": [
+    "\\[DATA_NEEDED[^\\]]*\\]",
+    "\\[CITATION_NEEDED[^\\]]*\\]",
+    "\\bTODO\\b",
+    "\\bTBD\\b"
+  ]
+}

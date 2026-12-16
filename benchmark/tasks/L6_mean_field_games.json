@@ -1,0 +1,377 @@
+[
+  {
+    "task_id": "L6-01",
+    "level": "L6",
+    "domain": "平均场博弈（MFG）",
+    "difficulty": 5,
+    "prompt_zh": "求解平均场博弈 1D Linear-Quadratic Mean-Field Game (Analytic Riccati)：联合推导逆向 HJB 与前向 FPK（核查扩散项相反正负号），用守恒迎风与阻尼 Fictitious Play 求解并校验质量守恒、非负性与 Exploitability。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "mfg_hjb_fpk_pinn",
+    "anchor_id": "ANC-L6-01",
+    "problem_spec": {
+      "problem_id": "L6-01",
+      "title": "1D Linear-Quadratic Mean-Field Game (Analytic Riccati)",
+      "problem_type": "mean_field_game",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "x"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "q": 1.0,
+        "nu": 0.4,
+        "kappa": 0.5
+      },
+      "dynamics_exprs": [
+        "u"
+      ],
+      "diffusion_exprs": [
+        "nu"
+      ],
+      "boundary_conditions": [],
+      "initial_density_expr": "exp(-2*x**2)/sqrt(pi/2)",
+      "mean_field_coupling_expr": "kappa*m",
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "q*x**2 + u**2",
+      "terminal_cost_expr": "0.5*x**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": true,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "LQ_MFG",
+      "analytic"
+    ]
+  },
+  {
+    "task_id": "L6-02",
+    "level": "L6",
+    "domain": "平均场博弈（MFG）",
+    "difficulty": 6,
+    "prompt_zh": "求解平均场博弈 2D LQ-MFG Crowd Flocking Consensus：联合推导逆向 HJB 与前向 FPK（核查扩散项相反正负号），用守恒迎风与阻尼 Fictitious Play 求解并校验质量守恒、非负性与 Exploitability。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "mfg_hjb_fpk_pinn",
+    "anchor_id": "ANC-L6-02",
+    "problem_spec": {
+      "problem_id": "L6-02",
+      "title": "2D LQ-MFG Crowd Flocking Consensus",
+      "problem_type": "mean_field_game",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "x1",
+        "x2"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u1",
+        "u2"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "q": 0.5,
+        "nu": 0.35,
+        "kappa": 0.8
+      },
+      "dynamics_exprs": [
+        "u1",
+        "u2"
+      ],
+      "diffusion_exprs": [
+        "nu",
+        "nu"
+      ],
+      "boundary_conditions": [],
+      "initial_density_expr": "exp(-2*x**2)/sqrt(pi/2)",
+      "mean_field_coupling_expr": "kappa*m",
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "q*(x1**2 + x2**2) + u1**2 + u2**2",
+      "terminal_cost_expr": "0.5*(x1**2 + x2**2)",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": true,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "2D_MFG",
+      "flocking"
+    ]
+  },
+  {
+    "task_id": "L6-03",
+    "level": "L6",
+    "domain": "平均场博弈（MFG）",
+    "difficulty": 5,
+    "prompt_zh": "求解平均场博弈 1D Local Congestion-Aversion Mean-Field Game：联合推导逆向 HJB 与前向 FPK（核查扩散项相反正负号），用守恒迎风与阻尼 Fictitious Play 求解并校验质量守恒、非负性与 Exploitability。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "mfg_hjb_fpk_pinn",
+    "anchor_id": "ANC-L6-03",
+    "problem_spec": {
+      "problem_id": "L6-03",
+      "title": "1D Local Congestion-Aversion Mean-Field Game",
+      "problem_type": "mean_field_game",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "x"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "q": 0.5,
+        "nu": 0.35,
+        "kappa": 1.2
+      },
+      "dynamics_exprs": [
+        "u"
+      ],
+      "diffusion_exprs": [
+        "nu"
+      ],
+      "boundary_conditions": [],
+      "initial_density_expr": "exp(-2*x**2)/sqrt(pi/2)",
+      "mean_field_coupling_expr": "kappa*m",
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "q*x**2 + u**2",
+      "terminal_cost_expr": "0.5*x**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "congestion_MFG",
+      "HJB_FPK",
+      "mass_conservation"
+    ]
+  },
+  {
+    "task_id": "L6-04",
+    "level": "L6",
+    "domain": "平均场博弈（MFG）",
+    "difficulty": 6,
+    "prompt_zh": "求解平均场博弈 2D Obstacle Crowd Evacuation Mean-Field Game：联合推导逆向 HJB 与前向 FPK（核查扩散项相反正负号），用守恒迎风与阻尼 Fictitious Play 求解并校验质量守恒、非负性与 Exploitability。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "mfg_hjb_fpk_pinn",
+    "anchor_id": "ANC-L6-04",
+    "problem_spec": {
+      "problem_id": "L6-04",
+      "title": "2D Obstacle Crowd Evacuation Mean-Field Game",
+      "problem_type": "mean_field_game",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "x1",
+        "x2"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u1",
+        "u2"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "nu": 0.3,
+        "kappa": 1.5
+      },
+      "dynamics_exprs": [
+        "u1",
+        "u2"
+      ],
+      "diffusion_exprs": [
+        "nu",
+        "nu"
+      ],
+      "boundary_conditions": [],
+      "initial_density_expr": "exp(-2*x**2)/sqrt(pi/2)",
+      "mean_field_coupling_expr": "kappa*m",
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "u1**2 + u2**2 + 2.0*exp(-3*(x1**2 + x2**2))",
+      "terminal_cost_expr": "(x1 - 2.0)**2 + x2**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "evacuation_MFG",
+      "2D_obstacle"
+    ]
+  },
+  {
+    "task_id": "L6-05",
+    "level": "L6",
+    "domain": "平均场博弈（MFG）",
+    "difficulty": 5,
+    "prompt_zh": "求解平均场博弈 1D Weak-Viscosity Nonlocal Interaction MFG：联合推导逆向 HJB 与前向 FPK（核查扩散项相反正负号），用守恒迎风与阻尼 Fictitious Play 求解并校验质量守恒、非负性与 Exploitability。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "mfg_hjb_fpk_pinn",
+    "anchor_id": "ANC-L6-05",
+    "problem_spec": {
+      "problem_id": "L6-05",
+      "title": "1D Weak-Viscosity Nonlocal Interaction MFG",
+      "problem_type": "mean_field_game",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "x"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "q": 0.4,
+        "nu": 0.15,
+        "kappa": 1.5
+      },
+      "dynamics_exprs": [
+        "u"
+      ],
+      "diffusion_exprs": [
+        "nu"
+      ],
+      "boundary_conditions": [],
+      "initial_density_expr": "exp(-2*x**2)/sqrt(pi/2)",
+      "mean_field_coupling_expr": "kappa*m",
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "q*x**2 + u**2",
+      "terminal_cost_expr": "0.5*x**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "weak_viscosity",
+      "nonlocal_MFG"
+    ]
+  },
+  {
+    "task_id": "L6-06",
+    "level": "L6",
+    "domain": "平均场博弈（MFG）",
+    "difficulty": 5,
+    "prompt_zh": "求解平均场博弈 Paper Repro: Ruthotto-Osher-Li-Nurbekyan High-Dim MFG Benchmark：联合推导逆向 HJB 与前向 FPK（核查扩散项相反正负号），用守恒迎风与阻尼 Fictitious Play 求解并校验质量守恒、非负性与 Exploitability。",
+    "paper_excerpt_latex": "\\partial_t V + \\frac{\\nu^2}{2}\\Delta V - \\frac{1}{4}|\\nabla V|^2 + q x^2 + \\kappa m = 0,\\quad \\partial_t m - \\frac{\\nu^2}{2}\\Delta m - \\nabla\\cdot\\left(\\frac{1}{2} m \\nabla V\\right) = 0.",
+    "expected_paradigm": "mfg_hjb_fpk_pinn",
+    "anchor_id": "ANC-L6-06",
+    "problem_spec": {
+      "problem_id": "L6-06",
+      "title": "Paper Repro: Ruthotto-Osher-Li-Nurbekyan High-Dim MFG Benchmark",
+      "problem_type": "mean_field_game",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "x"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "q": 0.5,
+        "nu": 0.35,
+        "kappa": 1.0
+      },
+      "dynamics_exprs": [
+        "u"
+      ],
+      "diffusion_exprs": [
+        "nu"
+      ],
+      "boundary_conditions": [],
+      "initial_density_expr": "exp(-2*x**2)/sqrt(pi/2)",
+      "mean_field_coupling_expr": "kappa*m",
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "q*x**2 + u**2",
+      "terminal_cost_expr": "0.5*x**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "paper_repro",
+      "Ruthotto_PNAS2020",
+      "MFG"
+    ]
+  }
+]

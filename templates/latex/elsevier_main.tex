@@ -1,0 +1,47 @@
+\documentclass[preprint,12pt,3p]{elsarticle}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{subcaption}
+\usepackage{hyperref}
+
+\newtheorem{assumption}{Assumption}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+
+\journal{Journal of Computational Physics}
+
+\begin{document}
+\begin{frontmatter}
+
+\title{%%TITLE%%}
+\author[1]{DynOpt-Master Research Group}
+\affiliation[1]{organization={Laboratory of Dynamical Optimization and Scientific Machine Learning}}
+
+\begin{abstract}
+%%ABSTRACT%%
+\end{abstract}
+
+\begin{highlights}
+\item Verified end-to-end optimal control formulation and deterministic physics auditing.
+\item Reproducible numerical trajectories, PDE residuals, and equilibrium analysis.
+\end{highlights}
+
+\begin{keyword}
+Optimal Control \sep Physics-Informed Neural Networks \sep Dynamical Systems
+\end{keyword}
+
+\end{frontmatter}
+
+\input{sections/01_intro}
+\input{sections/02_problem}
+\input{sections/03_method}
+\input{sections/04_experiments}
+\input{sections/05_discussion}
+\input{sections/06_conclusion}
+
+\bibliographystyle{elsarticle-num}
+\bibliography{refs}
+\end{document}

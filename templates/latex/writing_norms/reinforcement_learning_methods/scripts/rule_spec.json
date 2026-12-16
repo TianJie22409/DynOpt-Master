@@ -1,0 +1,89 @@
+{
+  "norm_id": "reinforcement_learning_methods",
+  "title": "第六类：强化学习算法与方法（策略与值结构型）",
+  "abstract": {
+    "min_words": 140,
+    "recommended_min_words": 160,
+    "recommended_max_words": 240,
+    "max_words": 280,
+    "forbid_math": true,
+    "forbid_citations": true,
+    "require_numeric_anchor": true
+  },
+  "required_patterns": [
+    {
+      "id": "framework_figure",
+      "severity": "violation",
+      "label": "策略/值/动作结构总框架图",
+      "patterns": [
+        "\\\\begin\\{figure\\*?\\}"
+      ],
+      "fix_hint": "在方法章加入清晰的策略/值网络总框架图并在正文逐块解释。"
+    },
+    {
+      "id": "pseudocode_algorithm",
+      "severity": "violation",
+      "label": "训练/策略更新伪代码（Algorithm 1）",
+      "patterns": [
+        "\\\\begin\\{algorithm\\*?\\}",
+        "Algorithm\\s+1\\b",
+        "\\\\begin\\{algorithmic\\}"
+      ],
+      "fix_hint": "在方法章给出完整 Algorithm 1 伪代码，关键自适应规则用 Definition 编号并回指。"
+    },
+    {
+      "id": "hyperparameter_table",
+      "severity": "violation",
+      "label": "全字段超参数表（含学习率/batch/折扣/buffer等）",
+      "patterns": [
+        "hyper[\\-\\s]?parameter",
+        "learning\\s+rate.*batch\\s+size|batch\\s+size.*learning\\s+rate"
+      ],
+      "fix_hint": "按算法与环境提供全字段超参表（层宽、激活、优化器、学习率、batch、gamma、buffer、tau、总步数）并表注多任务差异。"
+    },
+    {
+      "id": "ablation_study",
+      "severity": "violation",
+      "label": "逐模块消融实验（Ablation）",
+      "patterns": [
+        "ablation"
+      ],
+      "fix_hint": "在实验章针对本文每个核心策略/值模块补充逐项消融实验。"
+    },
+    {
+      "id": "multiseed_stats",
+      "severity": "violation",
+      "label": "多随机种子统计口径（mean ± std / SE）",
+      "patterns": [
+        "random\\s+seeds?",
+        "standard\\s+(?:deviation|error)",
+        "\\\\pm"
+      ],
+      "fix_hint": "报告多随机种子的均值与标准差/标准误，并在学习曲线图注中写明误差棒含义与种子数。"
+    },
+    {
+      "id": "compute_resources",
+      "severity": "violation",
+      "label": "独立计算资源与算力声明（GPU/CPU/RAM/总步数）",
+      "patterns": [
+        "(?:RTX|GPU|CPU|CUDA|RAM|workstation|compute\\s+resources|computational\\s+resources)"
+      ],
+      "fix_hint": "在正文或附录单列计算资源声明（CPU、GPU 型号显存、RAM 及各算法总训练步数）。"
+    },
+    {
+      "id": "limitations_section",
+      "severity": "violation",
+      "label": "Limitations / 局限性分析段",
+      "patterns": [
+        "limitations?"
+      ],
+      "fix_hint": "会议版必须单列 Limitations 小节（期刊可并入结论末段），具体讨论算法边界与未来方向。"
+    }
+  ],
+  "forbidden_placeholders": [
+    "\\[DATA_NEEDED[^\\]]*\\]",
+    "\\[CITATION_NEEDED[^\\]]*\\]",
+    "\\bTODO\\b",
+    "\\bTBD\\b"
+  ]
+}

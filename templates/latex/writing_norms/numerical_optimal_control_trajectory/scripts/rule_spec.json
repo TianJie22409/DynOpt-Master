@@ -1,0 +1,96 @@
+{
+  "norm_id": "numerical_optimal_control_trajectory",
+  "title": "第四类：最优控制数值方法与轨迹优化（算法与复杂度型）",
+  "abstract": {
+    "min_words": 150,
+    "recommended_min_words": 180,
+    "recommended_max_words": 250,
+    "max_words": 280,
+    "forbid_math": true,
+    "forbid_citations": true,
+    "require_numeric_anchor": true
+  },
+  "required_patterns": [
+    {
+      "id": "intro_roadmap",
+      "severity": "violation",
+      "label": "引言末尾组织段/路线图",
+      "patterns": [
+        "remainder\\s+of\\s+(?:this|the)\\s+paper\\s+is\\s+organized",
+        "rest\\s+of\\s+(?:this|the)\\s+paper\\s+is\\s+organized",
+        "Section\\s+2\\b.*Section\\s+3\\b"
+      ],
+      "fix_hint": "在引言末段补写完整组织段，说明问题建模、算法、性质与数值算例各节排布。"
+    },
+    {
+      "id": "algorithm_steps_or_pseudocode",
+      "severity": "violation",
+      "label": "分步算法结构或伪代码（Step 1/2/3 或 Algorithm 1）",
+      "patterns": [
+        "\\\\begin\\{algorithm\\*?\\}",
+        "Algorithm\\s+1\\b",
+        "Step\\s+1\\b.*Step\\s+2\\b"
+      ],
+      "fix_hint": "在算法章采用分步编号 Step 1/2/3 或 Algorithm 1 伪代码，并写清每步目的。"
+    },
+    {
+      "id": "algorithm_properties_complexity",
+      "severity": "violation",
+      "label": "算法理论性质（最优性/有界次优/可行性/复杂度 O(.)）",
+      "patterns": [
+        "sub[\\-\\s]?optimal",
+        "global(?:ly)?\\s+optimal",
+        "complexity",
+        "O\\([^)]+\\)"
+      ],
+      "fix_hint": "在性质章明确给出收敛性、全局最优或有界次优性、每次迭代可行性与复杂度 O(.) 分析。"
+    },
+    {
+      "id": "initial_guess_or_ablation",
+      "severity": "violation",
+      "label": "初值敏感性测试或逐模块消融实验",
+      "patterns": [
+        "initial\\s+guess",
+        "ablation",
+        "sensitivity\\s+to\\s+initial"
+      ],
+      "fix_hint": "在数值章增加初值敏感性独立三线表（不同初值下的迭代数与最优值）与逐模块带误差棒消融实验。"
+    },
+    {
+      "id": "hardware_platform",
+      "severity": "violation",
+      "label": "精确软硬件计算平台声明",
+      "patterns": [
+        "(?:CPU|GPU|RTX|Core\\s+i|RAM|GHz|threads|MATLAB|Python|C\\+\\+)"
+      ],
+      "fix_hint": "明确写清本文算法与参考求解器所用的精确 CPU/GPU 型号、内存、线程数与软件平台。"
+    },
+    {
+      "id": "timing_benchmark",
+      "severity": "violation",
+      "label": "实测壁钟/求解耗时对比",
+      "patterns": [
+        "(?:computation|wall[\\-\\s]?clock|solve|runtime|execution)\\s+time",
+        "\\b(?:ms|milliseconds?|seconds?)\\b.*(?:iteration|horizon|speedup)"
+      ],
+      "fix_hint": "提供与既有求解器在同等参考精度下的绝对耗时对比表及多样本统计口径。"
+    },
+    {
+      "id": "future_work",
+      "severity": "warning",
+      "label": "结论中的具体 Future Work",
+      "patterns": [
+        "future\\s+work",
+        "will\\s+be\\s+extended\\s+to",
+        "future\\s+research"
+      ],
+      "fix_hint": "在结论末段补充 2 到 4 条指向非凸约束、更大规模或在线部署的 future work。"
+    }
+  ],
+  "forbidden_placeholders": [
+    "\\[DATA_NEEDED[^\\]]*\\]",
+    "\\[CITATION_NEEDED[^\\]]*\\]",
+    "\\bTODO\\b",
+    "\\bTBD\\b"
+  ]
+}

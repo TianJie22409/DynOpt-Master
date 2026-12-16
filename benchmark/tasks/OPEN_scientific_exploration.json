@@ -1,0 +1,206 @@
+[
+  {
+    "task_id": "OPEN-01",
+    "level": "OPEN",
+    "domain": "开放科研探索",
+    "difficulty": 7,
+    "prompt_zh": "探测 2D H_inf 微分博弈在 T=2.0 时的临界共轭点相变阈值 gamma*，给出有限时间爆破机理与安全区间。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "pi_deeponet",
+    "anchor_id": "ANC-OPEN-01",
+    "problem_spec": {
+      "problem_id": "OPEN-01",
+      "title": "H-infinity Game Conjugate-Point Phase Transition gamma* Discovery",
+      "problem_type": "zero_sum_game",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        2.0
+      ],
+      "state_vars": [
+        "x1",
+        "x2"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [
+        "d"
+      ],
+      "parameters": {
+        "gamma": 1.1
+      },
+      "dynamics_exprs": [
+        "x2",
+        "-x1 + u + d"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {
+        "gamma": [
+          0.8,
+          3.0
+        ]
+      },
+      "input_function_family": null,
+      "running_cost_expr": "x1**2 + x2**2 + u**2 - gamma**2 * d**2",
+      "terminal_cost_expr": "x1**2 + x2**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "OPEN",
+      "scientific_discovery"
+    ]
+  },
+  {
+    "task_id": "OPEN-02",
+    "level": "OPEN",
+    "domain": "开放科研探索",
+    "difficulty": 7,
+    "prompt_zh": "系统对比不同粘性强度 nu 下光滑 PINN 与守恒迎风格式在非光滑/弱粘性 MFG 中的失效机理与消融曲线。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "pi_deeponet",
+    "anchor_id": "ANC-OPEN-02",
+    "problem_spec": {
+      "problem_id": "OPEN-02",
+      "title": "Non-Smooth Value Function & Weak-Viscosity MFG Failure Ablation",
+      "problem_type": "mean_field_game",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "x"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "q": 0.5,
+        "nu": 0.05,
+        "kappa": 2.0
+      },
+      "dynamics_exprs": [
+        "u"
+      ],
+      "diffusion_exprs": [
+        "nu"
+      ],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": "kappa*m",
+      "parameter_family": {
+        "nu": [
+          0.02,
+          0.4
+        ]
+      },
+      "input_function_family": null,
+      "running_cost_expr": "q*x**2 + u**2",
+      "terminal_cost_expr": "0.5*x**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "OPEN",
+      "scientific_discovery"
+    ]
+  },
+  {
+    "task_id": "OPEN-03",
+    "level": "OPEN",
+    "domain": "开放科研探索",
+    "difficulty": 7,
+    "prompt_zh": "针对训练区间外的高噪声强度 sigma 与弱阻尼 c 执行反事实外推测试，对比物理模型与神经算子的误差漂移边界。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "pi_deeponet",
+    "anchor_id": "ANC-OPEN-03",
+    "problem_spec": {
+      "problem_id": "OPEN-03",
+      "title": "Counterfactual Noise & Damping Extrapolation Audit",
+      "problem_type": "stochastic_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "x1",
+        "x2"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "c": 0.3,
+        "sigma": 0.6
+      },
+      "dynamics_exprs": [
+        "x2",
+        "-x1 - c*x2 + u"
+      ],
+      "diffusion_exprs": [
+        "0",
+        "sigma"
+      ],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {
+        "c": [
+          0.1,
+          1.0
+        ],
+        "sigma": [
+          0.1,
+          1.2
+        ]
+      },
+      "input_function_family": null,
+      "running_cost_expr": "x1**2 + x2**2 + u**2",
+      "terminal_cost_expr": "x1**2 + x2**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "OPEN",
+      "scientific_discovery"
+    ]
+  }
+]

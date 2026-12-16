@@ -1,0 +1,92 @@
+{
+  "norm_id": "theory_proof_and_simulation",
+  "title": "理论分析型论文写作规范（定理推导加解析/仿真验证）",
+  "abstract": {
+    "min_words": 150,
+    "recommended_min_words": 180,
+    "recommended_max_words": 250,
+    "max_words": 280,
+    "forbid_math": true,
+    "forbid_citations": true,
+    "require_numeric_anchor": false
+  },
+  "required_patterns": [
+    {
+      "id": "intro_theorem_roadmap",
+      "severity": "violation",
+      "label": "引言路线图段（需指明各节模型与定理分布）",
+      "patterns": [
+        "In\\s+Section\\s+2\\b.*Section\\s+3\\b",
+        "remainder\\s+of\\s+(?:this|the)\\s+paper\\s+is\\s+organized",
+        "Section\\s+2\\s+(?:formulates|presents|introduces)"
+      ],
+      "fix_hint": "在引言末段补写路线图段，明确写到存在性/比较定理/唯一性/验证定理各自所在节号。"
+    },
+    {
+      "id": "numbered_assumptions",
+      "severity": "violation",
+      "label": "集中编号假设（(H1)/(H2) 或 assumption 环境）",
+      "patterns": [
+        "\\\\begin\\{assumption\\}",
+        "\\(H1\\)",
+        "\\bAssumption\\s+1\\b",
+        "assumptions?\\s+\\(?H1\\)?"
+      ],
+      "fix_hint": "在模型章集中定义编号假设 (H1)(H2) 或 assumption 环境，后续定理仅引用标号。"
+    },
+    {
+      "id": "theorem_chain",
+      "severity": "violation",
+      "label": "核心定理环境（Theorem / Lemma / Corollary / Proposition）",
+      "patterns": [
+        "\\\\begin\\{theorem\\}",
+        "\\\\begin\\{proposition\\}",
+        "\\\\begin\\{lemma\\}"
+      ],
+      "fix_hint": "使用规范的 LaTeX theorem/lemma/corollary 环境组织定理体系，每条定理前配铺垫句。"
+    },
+    {
+      "id": "proof_or_appendix_ref",
+      "severity": "violation",
+      "label": "证明体例（proof 环境或明确指路附录证明）",
+      "patterns": [
+        "\\\\begin\\{proof\\}",
+        "provided\\s+in\\s+(?:the\\s+)?[Aa]ppendix",
+        "Appendix\\s+[A-Z]"
+      ],
+      "fix_hint": "短证明用 proof 环境随排并统一 QED 结符，长证明移入附录并在正文交代。"
+    },
+    {
+      "id": "solution_or_stability_concept",
+      "severity": "warning",
+      "label": "解概念/核心理论工具明确界定",
+      "patterns": [
+        "viscosity",
+        "QVI|HJBI",
+        "Lyapunov|LMI",
+        "verification\\s+theorem",
+        "comparison\\s+theorem",
+        "convergence\\s+(?:bound|analysis|rate)"
+      ],
+      "fix_hint": "在摘要与模型章明确定义解概念与算子（如粘性解、QVI、比较/验证定理或 Lyapunov/LMI 条件）。"
+    },
+    {
+      "id": "future_work",
+      "severity": "violation",
+      "label": "结论中的具体 Future Work",
+      "patterns": [
+        "future\\s+work",
+        "natural\\s+next\\s+step",
+        "promising\\s+direction",
+        "extend\\s+the\\s+proposed"
+      ],
+      "fix_hint": "在结论末段补充 2 到 4 条指向具体模型扩张或技术障碍的 future work。"
+    }
+  ],
+  "forbidden_placeholders": [
+    "\\[DATA_NEEDED[^\\]]*\\]",
+    "\\[CITATION_NEEDED[^\\]]*\\]",
+    "\\bTODO\\b",
+    "\\bTBD\\b"
+  ]
+}

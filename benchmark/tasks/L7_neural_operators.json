@@ -1,0 +1,398 @@
+[
+  {
+    "task_id": "L7-01",
+    "level": "L7",
+    "domain": "物理信息神经算子（PIOL）",
+    "difficulty": 7,
+    "prompt_zh": "训练物理信息神经算子 Parameterized Damping/Stiffness Control Operator (PI-DeepONet)：在参数/函数族上实现一次训练、多场景零样本泛化，并在 >=20 组独立未见场景与跨分辨率网格上校验相对 L2 误差 (<5%) 与推理加速比。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "pi_deeponet",
+    "anchor_id": "ANC-L7-01",
+    "problem_spec": {
+      "problem_id": "L7-01",
+      "title": "Parameterized Damping/Stiffness Control Operator (PI-DeepONet)",
+      "problem_type": "optimal_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "x"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "a": -0.8,
+        "q": 1.2,
+        "r": 1.0
+      },
+      "dynamics_exprs": [
+        "a*x + u"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {
+        "a": [
+          -1.5,
+          -0.2
+        ],
+        "q": [
+          0.5,
+          2.5
+        ],
+        "r": [
+          0.5,
+          2.0
+        ]
+      },
+      "input_function_family": null,
+      "running_cost_expr": "q*x**2 + r*u**2",
+      "terminal_cost_expr": "x**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "PI_DeepONet",
+      "parameter_family"
+    ]
+  },
+  {
+    "task_id": "L7-02",
+    "level": "L7",
+    "domain": "物理信息神经算子（PIOL）",
+    "difficulty": 7,
+    "prompt_zh": "训练物理信息神经算子 1D Heat/Burgers Arbitrary Initial Profile to Control Operator (PI-FNO 32->128)：在参数/函数族上实现一次训练、多场景零样本泛化，并在 >=20 组独立未见场景与跨分辨率网格上校验相对 L2 误差 (<5%) 与推理加速比。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "pi_fno",
+    "anchor_id": "ANC-L7-02",
+    "problem_spec": {
+      "problem_id": "L7-02",
+      "title": "1D Heat/Burgers Arbitrary Initial Profile to Control Operator (PI-FNO 32->128)",
+      "problem_type": "pde_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "y"
+      ],
+      "spatial_vars": [
+        "xi1"
+      ],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "nu": 0.08,
+        "k": 0.35
+      },
+      "dynamics_exprs": [
+        "nu*y_xi1_xi1 - k*y"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": "Periodic GRF initial profiles (N_coarse=32 -> N_fine=128)",
+      "running_cost_expr": "y**2 + u**2",
+      "terminal_cost_expr": "0",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "PI_FNO",
+      "cross_resolution_32_to_128"
+    ]
+  },
+  {
+    "task_id": "L7-03",
+    "level": "L7",
+    "domain": "物理信息神经算子（PIOL）",
+    "difficulty": 7,
+    "prompt_zh": "训练物理信息神经算子 Parameterized H-infinity Game Attenuation Operator (gamma -> V_gamma)：在参数/函数族上实现一次训练、多场景零样本泛化，并在 >=20 组独立未见场景与跨分辨率网格上校验相对 L2 误差 (<5%) 与推理加速比。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "pi_deeponet",
+    "anchor_id": "ANC-L7-03",
+    "problem_spec": {
+      "problem_id": "L7-03",
+      "title": "Parameterized H-infinity Game Attenuation Operator (gamma -> V_gamma)",
+      "problem_type": "zero_sum_game",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "x1",
+        "x2"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [
+        "d"
+      ],
+      "parameters": {
+        "gamma": 3.0
+      },
+      "dynamics_exprs": [
+        "x2",
+        "-x1 + u + d"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {
+        "gamma": [
+          1.8,
+          5.0
+        ]
+      },
+      "input_function_family": null,
+      "running_cost_expr": "x1**2 + x2**2 + u**2 - gamma**2 * d**2",
+      "terminal_cost_expr": "x1**2 + x2**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "PI_DeepONet",
+      "H_inf_operator"
+    ]
+  },
+  {
+    "task_id": "L7-04",
+    "level": "L7",
+    "domain": "物理信息神经算子（PIOL）",
+    "difficulty": 7,
+    "prompt_zh": "训练物理信息神经算子 Multi-Initial-Distribution Mean-Field Game Operator (PIOL-MFG)：在参数/函数族上实现一次训练、多场景零样本泛化，并在 >=20 组独立未见场景与跨分辨率网格上校验相对 L2 误差 (<5%) 与推理加速比。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "pi_deeponet",
+    "anchor_id": "ANC-L7-04",
+    "problem_spec": {
+      "problem_id": "L7-04",
+      "title": "Multi-Initial-Distribution Mean-Field Game Operator (PIOL-MFG)",
+      "problem_type": "mean_field_game",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "x"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "nu": 0.35,
+        "kappa": 1.0
+      },
+      "dynamics_exprs": [
+        "u"
+      ],
+      "diffusion_exprs": [
+        "nu"
+      ],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": "kappa*m",
+      "parameter_family": {
+        "mu0": [
+          -0.6,
+          0.6
+        ],
+        "s0": [
+          0.3,
+          0.7
+        ]
+      },
+      "input_function_family": "Gaussian family of initial densities m_0(x)",
+      "running_cost_expr": "0.5*x**2 + u**2",
+      "terminal_cost_expr": "0.5*x**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "PIOL_MFG",
+      "distribution_operator"
+    ]
+  },
+  {
+    "task_id": "L7-05",
+    "level": "L7",
+    "domain": "物理信息神经算子（PIOL）",
+    "difficulty": 7,
+    "prompt_zh": "训练物理信息神经算子 Two-Stage Physics-Informed Operator + DRL Coupled Control (PIOL-DRL)：在参数/函数族上实现一次训练、多场景零样本泛化，并在 >=20 组独立未见场景与跨分辨率网格上校验相对 L2 误差 (<5%) 与推理加速比。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "pi_deeponet",
+    "anchor_id": "ANC-L7-05",
+    "problem_spec": {
+      "problem_id": "L7-05",
+      "title": "Two-Stage Physics-Informed Operator + DRL Coupled Control (PIOL-DRL)",
+      "problem_type": "optimal_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "x1",
+        "x2"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "mu": 1.0
+      },
+      "dynamics_exprs": [
+        "x2",
+        "mu*(1 - x1**2)*x2 - x1 + u"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {
+        "mu": [
+          0.4,
+          2.0
+        ]
+      },
+      "input_function_family": null,
+      "running_cost_expr": "x1**2 + x2**2 + u**2",
+      "terminal_cost_expr": "x1**2 + x2**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "PIOL_DRL",
+      "hybrid_operator_RL"
+    ]
+  },
+  {
+    "task_id": "L7-06",
+    "level": "L7",
+    "domain": "物理信息神经算子（PIOL）",
+    "difficulty": 7,
+    "prompt_zh": "训练物理信息神经算子 Paper Repro: Wang-Wang-Perdikaris Physics-Informed DeepONet Control Operator：在参数/函数族上实现一次训练、多场景零样本泛化，并在 >=20 组独立未见场景与跨分辨率网格上校验相对 L2 误差 (<5%) 与推理加速比。",
+    "paper_excerpt_latex": "\\mathcal{G}_\\theta(u)(\\xi,t) = \\sum_{k=1}^{p} b_k(u)\\, t_k(\\xi,t),\\quad \\mathcal{L}_{\\mathrm{PI}} = \\mathbb{E}_{u\\sim\\mathcal{U}}\\left[\\|\\partial_t \\mathcal{G}_\\theta - \\alpha \\partial_{\\xi\\xi}\\mathcal{G}_\\theta\\|_{L^2}^2\\right].",
+    "expected_paradigm": "pi_fno",
+    "anchor_id": "ANC-L7-06",
+    "problem_spec": {
+      "problem_id": "L7-06",
+      "title": "Paper Repro: Wang-Wang-Perdikaris Physics-Informed DeepONet Control Operator",
+      "problem_type": "pde_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        1.0
+      ],
+      "state_vars": [
+        "y"
+      ],
+      "spatial_vars": [
+        "xi1"
+      ],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {
+        "alpha": 0.1
+      },
+      "dynamics_exprs": [
+        "alpha*y_xi1_xi1"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {
+        "alpha": [
+          0.05,
+          0.2
+        ]
+      },
+      "input_function_family": "Smooth GRF boundary heating profiles u(t)",
+      "running_cost_expr": "0.05*u**2",
+      "terminal_cost_expr": "5.0*y**2",
+      "initial_state": [],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "paper_repro",
+      "PI_DeepONet",
+      "SciAdv2021"
+    ]
+  }
+]

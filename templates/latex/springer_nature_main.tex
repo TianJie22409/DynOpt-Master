@@ -1,0 +1,76 @@
+% Official Springer Nature LaTeX Template v3.1 (Dec 2024)
+% Class: sn-jnl.cls (Math and Physical Sciences Numbered Reference Style)
+\documentclass[pdflatex,sn-mathphys-num]{sn-jnl}
+
+\usepackage{graphicx}
+\usepackage{multirow}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{amsthm}
+\usepackage{mathrsfs}
+\usepackage[title]{appendix}
+\usepackage{xcolor}
+\usepackage{textcomp}
+\usepackage{manyfoot}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{algorithm}
+\usepackage{algorithmicx}
+\usepackage{algpseudocode}
+\usepackage{listings}
+
+\theoremstyle{thmstyleone}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{assumption}{Assumption}
+
+\theoremstyle{thmstyletwo}
+\newtheorem{example}{Example}
+\newtheorem{remark}{Remark}
+
+\theoremstyle{thmstylethree}
+\newtheorem{definition}{Definition}
+
+\raggedbottom
+
+\begin{document}
+
+\title[%%SHORT_TITLE%%]{%%TITLE%%}
+
+\author*[1]{\fnm{DynOpt-Master} \sur{Research Group}}\email{research@dynopt-master.org}
+
+\affil*[1]{\orgdiv{Laboratory of Dynamical Optimization and Scientific Machine Learning}, \orgname{Research Institute}, \orgaddress{\city{Beijing}, \country{China}}}
+
+\abstract{%%ABSTRACT%%}
+
+\keywords{Optimal Control, Differential Games, PDE Control, Physics-Informed Neural Operators}
+
+\pacs[MSC Classification]{49N10, 49L20, 35Q89, 65M70}
+
+\maketitle
+
+\input{sections/01_intro}
+\input{sections/02_problem}
+\input{sections/03_method}
+\input{sections/04_experiments}
+\input{sections/05_discussion}
+\input{sections/06_conclusion}
+
+\backmatter
+
+\bmhead{Acknowledgements}
+The authors acknowledge deterministic verification infrastructure supporting this study.
+
+\section*{Declarations}
+\begin{itemize}
+\item \textbf{Funding:} This study received no external commercial funding.
+\item \textbf{Conflict of interest/Competing interests:} The authors declare no competing financial or non-financial interests.
+\item \textbf{Data availability:} All verified numerical benchmarks and scripts are archived in the project repository.
+\item \textbf{Code availability:} Reproducible solver code and deterministic verification scripts are available upon publication.
+\item \textbf{Author contribution:} All authors contributed to the study conception, methodology, verification, and manuscript preparation.
+\end{itemize}
+
+\bibliography{refs}
+
+\end{document}

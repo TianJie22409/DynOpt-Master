@@ -1,0 +1,694 @@
+[
+  {
+    "task_id": "L2-01",
+    "level": "L2",
+    "domain": "非线性确定性最优控制",
+    "difficulty": 2,
+    "prompt_zh": "求解非线性确定性最优控制问题 Van der Pol Limit-Cycle Stabilization：状态 ['x1', 'x2']，动力学 ['x2', '(1 - x1**2)*x2 - x1 + u']，运行代价 L=x1**2 + x2**2 + u**2，终端代价 Phi=x1**2 + x2**2，初值 [1.5, 0.0]，时域 (0.0, 3.0)。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "bvp_pmp",
+    "anchor_id": "ANC-L2-01",
+    "problem_spec": {
+      "problem_id": "L2-01",
+      "title": "Van der Pol Limit-Cycle Stabilization",
+      "problem_type": "optimal_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        3.0
+      ],
+      "state_vars": [
+        "x1",
+        "x2"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {},
+      "dynamics_exprs": [
+        "x2",
+        "(1 - x1**2)*x2 - x1 + u"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "x1**2 + x2**2 + u**2",
+      "terminal_cost_expr": "x1**2 + x2**2",
+      "initial_state": [
+        1.5,
+        0.0
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "van_der_pol",
+      "BVP",
+      "homotopy"
+    ]
+  },
+  {
+    "task_id": "L2-02",
+    "level": "L2",
+    "domain": "非线性确定性最优控制",
+    "difficulty": 2,
+    "prompt_zh": "求解非线性确定性最优控制问题 Duffing Hard-Spring Oscillator Control：状态 ['x1', 'x2']，动力学 ['x2', '-x1 - 0.5*x1**3 - 0.2*x2 + u']，运行代价 L=x1**2 + 0.5*x2**2 + u**2，终端代价 Phi=x1**2 + x2**2，初值 [1.2, 0.0]，时域 (0.0, 2.5)。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "bvp_pmp",
+    "anchor_id": "ANC-L2-02",
+    "problem_spec": {
+      "problem_id": "L2-02",
+      "title": "Duffing Hard-Spring Oscillator Control",
+      "problem_type": "optimal_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        2.5
+      ],
+      "state_vars": [
+        "x1",
+        "x2"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {},
+      "dynamics_exprs": [
+        "x2",
+        "-x1 - 0.5*x1**3 - 0.2*x2 + u"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "x1**2 + 0.5*x2**2 + u**2",
+      "terminal_cost_expr": "x1**2 + x2**2",
+      "initial_state": [
+        1.2,
+        0.0
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "duffing",
+      "hamiltonian_conservation"
+    ]
+  },
+  {
+    "task_id": "L2-03",
+    "level": "L2",
+    "domain": "非线性确定性最优控制",
+    "difficulty": 2,
+    "prompt_zh": "求解非线性确定性最优控制问题 Torque-Bounded Pendulum Swing-Up：状态 ['x1', 'x2']，动力学 ['x2', '-9.81*sin(x1) - 0.1*x2 + u']，运行代价 L=0.1*u**2，终端代价 Phi=10*(x1 - 3.14159265)**2 + 2*x2**2，初值 [0.0, 0.0]，时域 (0.0, 4.0)。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "direct_collocation",
+    "anchor_id": "ANC-L2-03",
+    "problem_spec": {
+      "problem_id": "L2-03",
+      "title": "Torque-Bounded Pendulum Swing-Up",
+      "problem_type": "optimal_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        4.0
+      ],
+      "state_vars": [
+        "x1",
+        "x2"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {},
+      "dynamics_exprs": [
+        "x2",
+        "-9.81*sin(x1) - 0.1*x2 + u"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "0.1*u**2",
+      "terminal_cost_expr": "10*(x1 - 3.14159265)**2 + 2*x2**2",
+      "initial_state": [
+        0.0,
+        0.0
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u",
+          "lower": -5.0,
+          "upper": 5.0
+        }
+      ],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "pendulum",
+      "control_saturation"
+    ]
+  },
+  {
+    "task_id": "L2-04",
+    "level": "L2",
+    "domain": "非线性确定性最优控制",
+    "difficulty": 2,
+    "prompt_zh": "求解非线性确定性最优控制问题 3D Rigid-Body Euler Attitude Stabilization：状态 ['x1', 'x2', 'x3']，动力学 ['0.5*x2*x3 + u1', '-0.4*x1*x3 + u2', '-0.1*x1*x2 + u3']，运行代价 L=x1**2 + x2**2 + x3**2 + u1**2 + u2**2 + u3**2，终端代价 Phi=x1**2 + x2**2 + x3**2，初值 [1.0, -0.8, 0.6]，时域 (0.0, 2.0)。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "bvp_pmp",
+    "anchor_id": "ANC-L2-04",
+    "problem_spec": {
+      "problem_id": "L2-04",
+      "title": "3D Rigid-Body Euler Attitude Stabilization",
+      "problem_type": "optimal_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        2.0
+      ],
+      "state_vars": [
+        "x1",
+        "x2",
+        "x3"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u1",
+        "u2",
+        "u3"
+      ],
+      "disturbance_vars": [],
+      "parameters": {},
+      "dynamics_exprs": [
+        "0.5*x2*x3 + u1",
+        "-0.4*x1*x3 + u2",
+        "-0.1*x1*x2 + u3"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "x1**2 + x2**2 + x3**2 + u1**2 + u2**2 + u3**2",
+      "terminal_cost_expr": "x1**2 + x2**2 + x3**2",
+      "initial_state": [
+        1.0,
+        -0.8,
+        0.6
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "3D",
+      "rigid_body",
+      "euler"
+    ]
+  },
+  {
+    "task_id": "L2-05",
+    "level": "L2",
+    "domain": "非线性确定性最优控制",
+    "difficulty": 2,
+    "prompt_zh": "求解非线性确定性最优控制问题 Double Integrator Time-Optimal Bang-Bang Control：状态 ['x1', 'x2']，动力学 ['x2', 'u']，运行代价 L=1，终端代价 Phi=0，初值 [1.0, 0.0]，时域 (0.0, 3.0)。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "direct_collocation",
+    "anchor_id": "ANC-L2-05",
+    "problem_spec": {
+      "problem_id": "L2-05",
+      "title": "Double Integrator Time-Optimal Bang-Bang Control",
+      "problem_type": "optimal_control",
+      "horizon_type": "free_final_time",
+      "time_span": [
+        0.0,
+        3.0
+      ],
+      "state_vars": [
+        "x1",
+        "x2"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {},
+      "dynamics_exprs": [
+        "x2",
+        "u"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "1",
+      "terminal_cost_expr": "0",
+      "initial_state": [
+        1.0,
+        0.0
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u",
+          "lower": -1.0,
+          "upper": 1.0
+        }
+      ],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "bang_bang",
+      "free_final_time",
+      "switching_curve"
+    ]
+  },
+  {
+    "task_id": "L2-06",
+    "level": "L2",
+    "domain": "非线性确定性最优控制",
+    "difficulty": 3,
+    "prompt_zh": "求解非线性确定性最优控制问题 Cart-Pole Nonlinear Swing-Up Control：状态 ['x1', 'x2', 'x3', 'x4']，动力学 ['x2', 'u', 'x4', '-9.81*sin(x3) - u*cos(x3)']，运行代价 L=0.5*x1**2 + 0.1*u**2，终端代价 Phi=10*(x3 - 3.14159265)**2 + 2*x4**2 + x1**2 + x2**2，初值 [0.0, 0.0, 0.0, 0.0]，时域 (0.0, 3.5)。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "direct_collocation",
+    "anchor_id": "ANC-L2-06",
+    "problem_spec": {
+      "problem_id": "L2-06",
+      "title": "Cart-Pole Nonlinear Swing-Up Control",
+      "problem_type": "optimal_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        3.5
+      ],
+      "state_vars": [
+        "x1",
+        "x2",
+        "x3",
+        "x4"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {},
+      "dynamics_exprs": [
+        "x2",
+        "u",
+        "x4",
+        "-9.81*sin(x3) - u*cos(x3)"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "0.5*x1**2 + 0.1*u**2",
+      "terminal_cost_expr": "10*(x3 - 3.14159265)**2 + 2*x4**2 + x1**2 + x2**2",
+      "initial_state": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u",
+          "lower": -12.0,
+          "upper": 12.0
+        }
+      ],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "4D",
+      "cart_pole",
+      "nonlinear"
+    ]
+  },
+  {
+    "task_id": "L2-07",
+    "level": "L2",
+    "domain": "非线性确定性最优控制",
+    "difficulty": 2,
+    "prompt_zh": "求解非线性确定性最优控制问题 2D Low-Thrust Spacecraft Planar Orbit Transfer：状态 ['x1', 'x2', 'x3']，动力学 ['x2', 'x3**2/x1 - 1.0/x1**2 + u1', '-x2*x3/x1 + u2']，运行代价 L=u1**2 + u2**2，终端代价 Phi=5*(x1 - 1.5)**2 + 5*x2**2 + 5*(x3 - 0.8165)**2，初值 [1.0, 0.0, 1.0]，时域 (0.0, 4.0)。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "direct_collocation",
+    "anchor_id": "ANC-L2-07",
+    "problem_spec": {
+      "problem_id": "L2-07",
+      "title": "2D Low-Thrust Spacecraft Planar Orbit Transfer",
+      "problem_type": "optimal_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        4.0
+      ],
+      "state_vars": [
+        "x1",
+        "x2",
+        "x3"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u1",
+        "u2"
+      ],
+      "disturbance_vars": [],
+      "parameters": {},
+      "dynamics_exprs": [
+        "x2",
+        "x3**2/x1 - 1.0/x1**2 + u1",
+        "-x2*x3/x1 + u2"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "u1**2 + u2**2",
+      "terminal_cost_expr": "5*(x1 - 1.5)**2 + 5*x2**2 + 5*(x3 - 0.8165)**2",
+      "initial_state": [
+        1.0,
+        0.0,
+        1.0
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u1",
+          "lower": -0.5,
+          "upper": 0.5
+        },
+        {
+          "var_name": "u2",
+          "lower": -0.5,
+          "upper": 0.5
+        }
+      ],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "spacecraft",
+      "orbit_transfer"
+    ]
+  },
+  {
+    "task_id": "L2-08",
+    "level": "L2",
+    "domain": "非线性确定性最优控制",
+    "difficulty": 3,
+    "prompt_zh": "求解非线性确定性最优控制问题 Two-Link Planar Manipulator Trajectory Tracking：状态 ['x1', 'x2', 'x3', 'x4']，动力学 ['x2', '-sin(x1) - 0.2*x2 + u1', 'x4', '-0.5*sin(x3) - 0.2*x4 + u2']，运行代价 L=(x1 - 1.0)**2 + (x3 - 0.5)**2 + 0.2*(u1**2 + u2**2)，终端代价 Phi=2*(x1 - 1.0)**2 + 2*(x3 - 0.5)**2 + x2**2 + x4**2，初值 [0.0, 0.0, 0.0, 0.0]，时域 (0.0, 3.0)。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "direct_collocation",
+    "anchor_id": "ANC-L2-08",
+    "problem_spec": {
+      "problem_id": "L2-08",
+      "title": "Two-Link Planar Manipulator Trajectory Tracking",
+      "problem_type": "optimal_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        3.0
+      ],
+      "state_vars": [
+        "x1",
+        "x2",
+        "x3",
+        "x4"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u1",
+        "u2"
+      ],
+      "disturbance_vars": [],
+      "parameters": {},
+      "dynamics_exprs": [
+        "x2",
+        "-sin(x1) - 0.2*x2 + u1",
+        "x4",
+        "-0.5*sin(x3) - 0.2*x4 + u2"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "(x1 - 1.0)**2 + (x3 - 0.5)**2 + 0.2*(u1**2 + u2**2)",
+      "terminal_cost_expr": "2*(x1 - 1.0)**2 + 2*(x3 - 0.5)**2 + x2**2 + x4**2",
+      "initial_state": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u1",
+          "lower": -6.0,
+          "upper": 6.0
+        },
+        {
+          "var_name": "u2",
+          "lower": -4.0,
+          "upper": 4.0
+        }
+      ],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "manipulator",
+      "4D",
+      "tracking"
+    ]
+  },
+  {
+    "task_id": "L2-09",
+    "level": "L2",
+    "domain": "非线性确定性最优控制",
+    "difficulty": 2,
+    "prompt_zh": "求解非线性确定性最优控制问题 Nonlinear CSTR Reactor Temperature Regulation：状态 ['x1', 'x2']，动力学 ['-x1 + 0.5*(1 - x1)*exp(x2/(1 + 0.05*x2))', '-x2 + 1.2*(1 - x1)*exp(x2/(1 + 0.05*x2)) - 0.5*x2 + u']，运行代价 L=2*(x1 - 0.3)**2 + 2*(x2 - 0.5)**2 + 0.5*u**2，终端代价 Phi=2*(x1 - 0.3)**2 + 2*(x2 - 0.5)**2，初值 [0.1, 0.1]，时域 (0.0, 3.0)。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "direct_collocation",
+    "anchor_id": "ANC-L2-09",
+    "problem_spec": {
+      "problem_id": "L2-09",
+      "title": "Nonlinear CSTR Reactor Temperature Regulation",
+      "problem_type": "optimal_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        3.0
+      ],
+      "state_vars": [
+        "x1",
+        "x2"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u"
+      ],
+      "disturbance_vars": [],
+      "parameters": {},
+      "dynamics_exprs": [
+        "-x1 + 0.5*(1 - x1)*exp(x2/(1 + 0.05*x2))",
+        "-x2 + 1.2*(1 - x1)*exp(x2/(1 + 0.05*x2)) - 0.5*x2 + u"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "2*(x1 - 0.3)**2 + 2*(x2 - 0.5)**2 + 0.5*u**2",
+      "terminal_cost_expr": "2*(x1 - 0.3)**2 + 2*(x2 - 0.5)**2",
+      "initial_state": [
+        0.1,
+        0.1
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u",
+          "lower": -3.0,
+          "upper": 3.0
+        }
+      ],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "CSTR",
+      "chemical_reactor",
+      "stiff"
+    ]
+  },
+  {
+    "task_id": "L2-10",
+    "level": "L2",
+    "domain": "非线性确定性最优控制",
+    "difficulty": 3,
+    "prompt_zh": "求解非线性确定性最优控制问题 2D Obstacle-Avoidance Optimal Navigation with Barrier Cost：状态 ['x1', 'x2', 'x3', 'x4']，动力学 ['x3', 'x4', 'u1', 'u2']，运行代价 L=0.2*(u1**2 + u2**2) + 4.0*exp(-4*((x1 - 1.0)**2 + (x2 - 1.0)**2))，终端代价 Phi=10*((x1 - 2.0)**2 + (x2 - 2.0)**2) + 2*(x3**2 + x4**2)，初值 [0.0, 0.0, 0.0, 0.0]，时域 (0.0, 3.0)。",
+    "paper_excerpt_latex": null,
+    "expected_paradigm": "direct_collocation",
+    "anchor_id": "ANC-L2-10",
+    "problem_spec": {
+      "problem_id": "L2-10",
+      "title": "2D Obstacle-Avoidance Optimal Navigation with Barrier Cost",
+      "problem_type": "optimal_control",
+      "horizon_type": "finite",
+      "time_span": [
+        0.0,
+        3.0
+      ],
+      "state_vars": [
+        "x1",
+        "x2",
+        "x3",
+        "x4"
+      ],
+      "spatial_vars": [],
+      "control_vars": [
+        "u1",
+        "u2"
+      ],
+      "disturbance_vars": [],
+      "parameters": {},
+      "dynamics_exprs": [
+        "x3",
+        "x4",
+        "u1",
+        "u2"
+      ],
+      "diffusion_exprs": [],
+      "boundary_conditions": [],
+      "initial_density_expr": null,
+      "mean_field_coupling_expr": null,
+      "parameter_family": {},
+      "input_function_family": null,
+      "running_cost_expr": "0.2*(u1**2 + u2**2) + 4.0*exp(-4*((x1 - 1.0)**2 + (x2 - 1.0)**2))",
+      "terminal_cost_expr": "10*((x1 - 2.0)**2 + (x2 - 2.0)**2) + 2*(x3**2 + x4**2)",
+      "initial_state": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "terminal_state_constraints": {},
+      "state_domain": [],
+      "control_bounds": [
+        {
+          "var_name": "u1",
+          "lower": -3.0,
+          "upper": 3.0
+        },
+        {
+          "var_name": "u2",
+          "lower": -3.0,
+          "upper": 3.0
+        }
+      ],
+      "disturbance_bounds": [],
+      "physical_assumptions": [],
+      "literature_citations": [],
+      "is_autonomous": true,
+      "is_linear_quadratic": false,
+      "is_well_posed": true,
+      "missing_info": []
+    },
+    "tags": [
+      "obstacle_avoidance",
+      "state_constraint"
+    ]
+  }
+]

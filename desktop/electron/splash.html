@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="zh-Hans">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DynOpt-Master · 科研工作台</title>
+    <style>
+      :root {
+        --bg: #f4f6f9;
+        --card: #ffffff;
+        --subtle: #edf0f4;
+        --track: rgba(17, 24, 39, 0.08);
+        --border: rgba(17, 24, 39, 0.1);
+        --ink: #111827;
+        --ink-sec: #4b5565;
+        --ink-muted: #687385;
+        --accent: #0066cc;
+        --accent-hover: #0052a3;
+        --bar-fill: #0066cc;
+        --danger: #dc2626;
+        --danger-soft: rgba(220, 38, 38, 0.08);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0d0f12;
+          --card: #15181d;
+          --subtle: #1d2128;
+          --track: rgba(238, 240, 245, 0.12);
+          --border: rgba(238, 240, 245, 0.1);
+          --ink: #eef0f5;
+          --ink-sec: #a1a8b5;
+          --ink-muted: #767f90;
+          --accent: #eef0f5;
+          --accent-hover: #ffffff;
+          --bar-fill: #4c9eff;
+          --danger: #e5484d;
+          --danger-soft: rgba(229, 72, 77, 0.14);
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        width: 100%;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "Noto Sans SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        -webkit-font-smoothing: antialiased;
+      }
+      .card {
+        width: 100%;
+        max-width: 460px;
+        margin: 24px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 28px;
+        box-shadow: 0 8px 24px rgba(17, 24, 39, 0.08);
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 22px;
+      }
+      .logo {
+        width: 40px;
+        height: 40px;
+        object-fit: contain;
+      }
+      @media (prefers-color-scheme: dark) {
+        .logo {
+          filter: brightness(1.35);
+        }
+      }
+      .title {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 600;
+        line-height: 1.25;
+      }
+      .sub {
+        margin: 2px 0 0;
+        font-size: 12px;
+        color: var(--ink-muted);
+      }
+      .progress-panel {
+        padding: 14px 16px;
+        border-radius: 12px;
+        background: var(--subtle);
+        border: 1px solid var(--border);
+      }
+      .progress-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 10px;
+        font-size: 13px;
+        color: var(--ink-sec);
+      }
+      .progress-pct {
+        font-family: "JetBrains Mono", Consolas, monospace;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--ink-muted);
+        font-variant-numeric: tabular-nums;
+        flex-shrink: 0;
+      }
+      .progress-track {
+        position: relative;
+        width: 100%;
+        height: 5px;
+        border-radius: 999px;
+        background: var(--track);
+        overflow: hidden;
+      }
+      .progress-fill {
+        position: relative;
+        height: 100%;
+        width: 0%;
+        border-radius: 999px;
+        background: var(--bar-fill);
+        transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1), background-color 200ms ease;
+        overflow: hidden;
+      }
+      .progress-fill.running::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(
+          90deg,
+          rgba(255, 255, 255, 0) 0%,
+          rgba(255, 255, 255, 0.36) 50%,
+          rgba(255, 255, 255, 0) 100%
+        );
+        transform: translateX(-100%);
+        animation: sheen 1.35s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+      }
+      .progress-fill.error {
+        background: var(--danger);
+      }
+      @keyframes sheen {
+        0% {
+          transform: translateX(-100%);
+        }
+        100% {
+          transform: translateX(160%);
+        }
+      }
+      .error-box {
+        display: none;
+        margin-top: 14px;
+        padding: 12px 14px;
+        border-radius: 10px;
+        background: var(--danger-soft);
+        border: 1px solid rgba(220, 38, 38, 0.28);
+        color: var(--danger);
+        font-size: 12px;
+        line-height: 1.55;
+        white-space: pre-wrap;
+        word-break: break-word;
+        max-height: 200px;
+        overflow-y: auto;
+        font-family: "JetBrains Mono", Consolas, monospace;
+      }
+      .actions {
+        display: none;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 16px;
+      }
+      button {
+        height: 34px;
+        padding: 0 14px;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 500;
+        cursor: pointer;
+        border: 1px solid var(--border);
+        background: var(--subtle);
+        color: var(--ink);
+        transition: background-color 140ms ease;
+      }
+      button:hover {
+        filter: brightness(0.97);
+      }
+      button.primary {
+        background: var(--accent);
+        color: #ffffff;
+        border-color: transparent;
+      }
+      @media (prefers-color-scheme: dark) {
+        button.primary {
+          color: #0f1115;
+        }
+      }
+      .meta {
+        margin-top: 16px;
+        font-size: 11px;
+        color: var(--ink-muted);
+        font-family: "JetBrains Mono", Consolas, monospace;
+        line-height: 1.65;
+        white-space: pre-line;
+        word-break: break-all;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <div class="head">
+        <img class="logo" src="../assets/icon.png" alt="DynOpt-Master" />
+        <div>
+          <h1 class="title">DynOpt-Master</h1>
+          <p class="sub">科研工作台</p>
+        </div>
+      </div>
+
+      <div class="progress-panel">
+        <div class="progress-head">
+          <span id="statusText">正在启动本地科研引擎…</span>
+          <span id="progressPct" class="progress-pct">12%</span>
+        </div>
+        <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="12">
+          <div id="progressFill" class="progress-fill running" style="width: 12%"></div>
+        </div>
+      </div>
+
+      <div id="errorBox" class="error-box"></div>
+
+      <div id="actions" class="actions">
+        <button id="btnRetry" class="primary" type="button">重试启动</button>
+        <button id="btnPickRoot" type="button">选择项目目录</button>
+        <button id="btnPickPython" type="button">选择 python.exe</button>
+        <button id="btnLogs" type="button">查看日志目录</button>
+      </div>
+
+      <div id="meta" class="meta"></div>
+    </div>
+
+    <script>
+      const statusText = document.getElementById("statusText");
+      const progressPct = document.getElementById("progressPct");
+      const progressFill = document.getElementById("progressFill");
+      const progressTrack = document.querySelector(".progress-track");
+      const errorBox = document.getElementById("errorBox");
+      const actions = document.getElementById("actions");
+      const meta = document.getElementById("meta");
+
+      let currentPct = 12;
+      let crawlTimer = null;
+
+      function setProgress(pct, state) {
+        const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+        currentPct = clamped;
+        progressFill.style.width = `${clamped}%`;
+        progressPct.textContent = `${clamped}%`;
+        if (progressTrack) progressTrack.setAttribute("aria-valuenow", String(clamped));
+        progressFill.classList.toggle("running", state === "running");
+        progressFill.classList.toggle("error", state === "error");
+      }
+
+      function stopCrawl() {
+        if (crawlTimer) {
+          clearInterval(crawlTimer);
+          crawlTimer = null;
+        }
+      }
+
+      function startCrawl(floorPct, capPct) {
+        stopCrawl();
+        if (currentPct < floorPct) setProgress(floorPct, "running");
+        crawlTimer = setInterval(() => {
+          if (currentPct >= capPct) return;
+          const remaining = capPct - currentPct;
+          const step = Math.max(1, Math.min(4, Math.ceil(remaining * 0.14)));
+          setProgress(Math.min(capPct, currentPct + step), "running");
+        }, 160);
+      }
+
+      // 初始平顺起步，避免卡在 0%
+      startCrawl(14, 30);
+
+      function renderInfo(info) {
+        if (!info) return;
+        meta.textContent = `项目目录: ${info.projectRoot || "未配置"}\nPython: ${info.pythonPath || "未配置"}`;
+      }
+
+      function showState(payload) {
+        if (!payload) return;
+        if (payload.message) statusText.textContent = payload.message;
+        if (payload.phase === "error") {
+          stopCrawl();
+          setProgress(Math.max(currentPct, 25), "error");
+          errorBox.style.display = "block";
+          errorBox.textContent = payload.error || payload.message || "启动失败";
+          actions.style.display = "flex";
+        } else if (payload.phase === "ready") {
+          stopCrawl();
+          setProgress(100, "done");
+          errorBox.style.display = "none";
+          actions.style.display = "none";
+        } else if (payload.phase === "starting") {
+          errorBox.style.display = "none";
+          actions.style.display = "none";
+          startCrawl(Math.max(currentPct, 36), 92);
+        } else {
+          // probing or initial
+          errorBox.style.display = "none";
+          actions.style.display = "none";
+          startCrawl(Math.max(currentPct, 22), 38);
+        }
+      }
+
+      if (window.dynoptDesktop) {
+        window.dynoptDesktop.getInfo().then(renderInfo);
+        window.dynoptDesktop.onStatus(showState);
+
+        document.getElementById("btnRetry").addEventListener("click", () => {
+          currentPct = 10;
+          showState({ phase: "starting", message: "正在重新启动本地科研引擎…" });
+          window.dynoptDesktop.restartBackend();
+        });
+        document.getElementById("btnPickRoot").addEventListener("click", async () => {
+          const res = await window.dynoptDesktop.pickProjectRoot();
+          if (res && res.updated) {
+            renderInfo(await window.dynoptDesktop.getInfo());
+            currentPct = 10;
+            showState({ phase: "starting", message: "已更新项目目录，正在启动…" });
+            window.dynoptDesktop.restartBackend();
+          }
+        });
+        document.getElementById("btnPickPython").addEventListener("click", async () => {
+          const res = await window.dynoptDesktop.pickPythonExe();
+          if (res && res.updated) {
+            renderInfo(await window.dynoptDesktop.getInfo());
+            currentPct = 10;
+            showState({ phase: "starting", message: "已更新 Python 解释器，正在启动…" });
+            window.dynoptDesktop.restartBackend();
+          }
+        });
+        document.getElementById("btnLogs").addEventListener("click", () => {
+          window.dynoptDesktop.openLogsDir();
+        });
+      }
+    </script>
+  </body>
+</html>

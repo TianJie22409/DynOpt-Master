@@ -1,0 +1,115 @@
+{
+  "norm_id": "pinn_and_operator_learning",
+  "title": "第五类：物理信息神经网络与算子学习（网络结构与训练方案型）",
+  "abstract": {
+    "min_words": 150,
+    "recommended_min_words": 180,
+    "recommended_max_words": 250,
+    "max_words": 280,
+    "forbid_math": true,
+    "forbid_citations": true,
+    "require_numeric_anchor": true
+  },
+  "required_patterns": [
+    {
+      "id": "framework_figure",
+      "severity": "violation",
+      "label": "网络与物理约束总框架图",
+      "patterns": [
+        "\\\\begin\\{figure\\*?\\}"
+      ],
+      "fix_hint": "在方法章加入唯一总框架图（含网络结构、自动微分、损失加权与配点策略）并在正文解释。"
+    },
+    {
+      "id": "collocation_counts",
+      "severity": "violation",
+      "label": "配点与观测采样数量声明（N_b / N_f / N_data / collocation）",
+      "patterns": [
+        "collocation",
+        "N_\\{?(?:b|f|r|data|u)\\}?"
+      ],
+      "fix_hint": "在独立 Training setup 小节中明确给出边界点 N_b、内部配点 N_f 与观测点数 N_data。"
+    },
+    {
+      "id": "loss_weighting",
+      "severity": "violation",
+      "label": "显式或自适应损失权重定义",
+      "patterns": [
+        "\\\\lambda_\\{?[br0d]\\}?",
+        "adaptive\\s+(?:loss\\s+)?weight",
+        "loss\\s+(?:function\\s+)?weights?"
+      ],
+      "fix_hint": "在方法章显式写出损失函数各项权重（如 lambda_b, lambda_r 或自适应权重更新规则）。"
+    },
+    {
+      "id": "training_setup_and_optimizer",
+      "severity": "violation",
+      "label": "独立训练设置与优化器/迭代数（Adam / L-BFGS + iterations）",
+      "patterns": [
+        "(?:Adam|L-?BFGS)"
+      ],
+      "fix_hint": "单设 Training setup 小节写清隐藏层数与宽度、激活、优化器与切换、迭代数与学习率。"
+    },
+    {
+      "id": "error_metric_definition",
+      "severity": "violation",
+      "label": "相对 L2 等误差指标定义",
+      "patterns": [
+        "relative\\s+L_?\\{?2\\}?",
+        "L_?\\{?2\\}?\\s+error",
+        "\\\\epsilon_t"
+      ],
+      "fix_hint": "先给出相对 L2 等误差定义公式，再呈现各方程误差表。"
+    },
+    {
+      "id": "test_grid_spec",
+      "severity": "violation",
+      "label": "测试评估网格声明（如 256 x 256 uniform grid）",
+      "patterns": [
+        "uniform\\s+grid",
+        "test(?:ing)?\\s+grid",
+        "\\d+\\s*(?:\\\\times|x|×)\\s*\\d+"
+      ],
+      "fix_hint": "在结果章明确写清用于计算相对误差的评估测试网格尺寸（如 256 x 256 uniform grid）。"
+    },
+    {
+      "id": "ablation_sensitivity",
+      "severity": "violation",
+      "label": "层宽网格/配点扫描等消融与敏感性实验",
+      "patterns": [
+        "ablation",
+        "sensitivity",
+        "hidden\\s+layers.*neurons",
+        "neurons\\s+per\\s+layer"
+      ],
+      "fix_hint": "补充层数×每层神经元数网格误差表与 N_f/N_u 扫描表等消融敏感性分析。"
+    },
+    {
+      "id": "multiseed_stats",
+      "severity": "violation",
+      "label": "多随机种子统计口径（均值 ± 标准差）",
+      "patterns": [
+        "random\\s+seeds?",
+        "standard\\s+deviation",
+        "\\\\pm"
+      ],
+      "fix_hint": "报告 3 到 10 次不同随机初始化种子的均值 ± 标准差，严禁只给最好一次运行结果。"
+    },
+    {
+      "id": "limitations_or_failure_mode",
+      "severity": "violation",
+      "label": "诚实披露局限或失败模式（Limitations / failure mode）",
+      "patterns": [
+        "failure\\s+mode",
+        "limitations?"
+      ],
+      "fix_hint": "诚实披露模型失败模式、维度扩展性或外推局限，并给出具体 future work。"
+    }
+  ],
+  "forbidden_placeholders": [
+    "\\[DATA_NEEDED[^\\]]*\\]",
+    "\\[CITATION_NEEDED[^\\]]*\\]",
+    "\\bTODO\\b",
+    "\\bTBD\\b"
+  ]
+}
