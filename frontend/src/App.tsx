@@ -3,11 +3,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { IOS_SPRING_SNAPPY } from "@/lib/motion";
 import {
   Activity,
-  Blocks,
   BookOpen,
   Command,
-  Cpu,
-  Database,
   Eye,
   EyeOff,
   FileCode2,
@@ -17,12 +14,20 @@ import {
   Moon,
   PanelLeft,
   PanelRight,
-  Plug,
   Search,
+  Settings as SettingsIcon,
   Sun,
   Terminal as TerminalIcon,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import {
+  applyAppearanceToDocument,
+  DEFAULT_APPEARANCE,
+  loadAppearanceSettings,
+  resolveIsDark,
+  saveAppearanceSettings,
+  type AppearanceSettings,
+} from "@/lib/appearance";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import { ProjectLogo } from "@/components/AgentAvatar";
 import { AuthGate } from "@/components/AuthGate";
@@ -31,10 +36,10 @@ import { CommandPalette, type PaletteAction } from "@/components/CommandPalette"
 import { LeftSessionDrawer } from "@/components/LeftSessionDrawer";
 import { ApprovalModal, WorkspaceModal } from "@/components/Modals";
 import { BrowserPanel, CodeEditorPanel, TerminalPanel } from "@/components/PanelsIDE";
-import { ModelsPanel, PluginsPanel, SkillsPanel } from "@/components/PanelsConfig";
-import { PapersPanel, RagPanel, RunsPanel, SystemPanel } from "@/components/PanelsResearch";
+import { PapersPanel, RagPanel, RunsPanel } from "@/components/PanelsResearch";
 import { ProjectPickerPopover } from "@/components/ProjectPickerPopover";
 import { RightWorkspaceRail } from "@/components/RightWorkspaceRail";
+import { SETTINGS_NAV_GROUPS, SettingsCenter } from "@/components/SettingsCenter";
 import { TextContextMenu } from "@/components/TextContextMenu";
 import type {
   ApprovalEventData,
@@ -52,6 +57,7 @@ import type {
   PendingImage,
   PermissionMode,
   QueuedMessageItem,
+  SettingsSectionId,
   SidebarPreviewDoc,
   SlashCommandItem,
   StoredChatItem,
@@ -157,19 +163,27 @@ function storedToUiEntries(items: StoredChatItem[]): UiChatEntry[] {
   return out;
 }
 
-const NAV_ITEMS: Array<{ id: TabId; label: string; icon: React.FC<{ className?: string }> }> = [
-  { id: "workbench", label: "科研对话", icon: MessageSquare },
-  { id: "files", label: "代码编辑器", icon: FileCode2 },
-  { id: "terminal", label: "控制终端", icon: TerminalIcon },
-  { id: "browser", label: "内置浏览器", icon: Globe },
-  { id: "models", label: "模型调配", icon: Cpu },
-  { id: "skills", label: "本地技能", icon: Blocks },
-  { id: "plugins", label: "外接插件", icon: Plug },
-  { id: "runs", label: "实验产物", icon: Activity },
-  { id: "papers", label: "框架图与论文", icon: FileText },
-  { id: "rag", label: "文献 RAG", icon: BookOpen },
-  { id: "system", label: "记忆·MCP·基准", icon: Database },
+const NAV_ITEMS: Array<{
+  id: TabId;
+  label: string;
+  group: "workspace" | "research";
+  icon: React.FC<{ className?: string }>;
+}> = [
+  { id: "workbench", label: "科研对话", group: "workspace", icon: MessageSquare },
+  { id: "files", label: "代码编辑器", group: "workspace", icon: FileCode2 },
+  { id: "terminal", label: "控制终端", group: "workspace", icon: TerminalIcon },
+  { id: "browser", label: "内置浏览器", group: "workspace", icon: Globe },
+  { id: "runs", label: "实验产物", group: "research", icon: Activity },
+  { id: "papers", label: "框架图与论文", group: "research", icon: FileText },
+  { id: "rag", label: "文献 RAG", group: "research", icon: BookOpen },
 ];
+
+const SETTINGS_TAB_MAP: Partial<Record<TabId, SettingsSectionId>> = {
+  models: "models",
+  skills: "skills",
+  plugins: "plugins",
+  system: "system",
+};
 
 interface ChatRuntimeState {
   streaming: boolean;
@@ -200,9 +214,11 @@ export default function App() {
   const [authEnabled, setAuthEnabled] = useState(false);
   const [user, setUser] = useState<UserInfo | null>(null);
   const [activeTab, setActiveTab] = useState<TabId>("workbench");
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId>("appearance");
 
-  // Theme & Collapsible Sidebars
-  const [dark, setDark] = useState<boolean>(() => readBoolLS("dynopt_dark_theme", false));
+  // Appearance, Theme & Collapsible Sidebars
+  const [appearance, setAppearance] = useState<AppearanceSettings>(() => loadAppearanceSettings());
+  const [dark, setDark] = useState<boolean>(() => resolveIsDark(loadAppearanceSettings().themeMode));
   const [leftHidden, setLeftHidden] = useState<boolean>(() => readBoolLS("dynopt_left_hidden", false));
   const [rightHidden, setRightHidden] = useState<boolean>(() => readBoolLS("dynopt_right_hidden", false));
   const [hideProcess, setHideProcess] = useState<boolean>(() => readBoolLS("dynopt_hide_process", false));
@@ -249,6 +265,7 @@ export default function App() {
         "auto",
         "Formulator",
         "Solver",
+        "Coder",
         "Debugger",
         "Analyst",
         "Illustrator",
@@ -403,6 +420,7 @@ export default function App() {
         const zhMap: Record<Exclude<TargetAgentOption, "auto">, string> = {
           Formulator: "Formulator（理论建模与 SymPy 推导）",
           Solver: "Solver（白盒模板与 CUDA 沙盒求解）",
+          Coder: "Coder（科研编程、私有代码库复用与长训练工程）",
           Debugger: "Debugger（报错排障与物理修复）",
           Analyst: "Analyst（科研分析与实验洞察）",
           Illustrator: "Illustrator（Nature-Figure 绘图与 PPTX 框架图）",
@@ -415,13 +433,35 @@ export default function App() {
     [showToast]
   );
 
-  // Apply theme class to <html>
+  // Apply appearance & theme tokens to <html> + sync OS system dark preference
   useEffect(() => {
-    document.documentElement.classList.toggle("dark", dark);
-    try {
-      localStorage.setItem("dynopt_dark_theme", dark ? "1" : "0");
-    } catch {}
-  }, [dark]);
+    const resolved = applyAppearanceToDocument(appearance);
+    setDark(resolved);
+    saveAppearanceSettings(appearance);
+    if (appearance.themeMode !== "system" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => {
+      setDark(applyAppearanceToDocument(appearance));
+    };
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, [appearance]);
+
+  const handleUpdateAppearance = useCallback((patch: Partial<AppearanceSettings>) => {
+    setAppearance((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleResetAppearance = useCallback(() => {
+    setAppearance({ ...DEFAULT_APPEARANCE });
+    showToast("已恢复默认外观与排版设置");
+  }, [showToast]);
+
+  const toggleDarkQuick = useCallback(() => {
+    setAppearance((prev) => ({
+      ...prev,
+      themeMode: resolveIsDark(prev.themeMode) ? "light" : "dark",
+    }));
+  }, []);
 
   useEffect(() => {
     try {
@@ -441,12 +481,15 @@ export default function App() {
     } catch {}
   }, [hideProcess]);
 
-  // Global keyboard shortcuts (Ctrl+K palette, Ctrl+B sidebars)
+  // Global keyboard shortcuts (Ctrl+K palette, Ctrl+, settings, Ctrl+B sidebars)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPaletteOpen((o) => !o);
+      } else if ((e.metaKey || e.ctrlKey) && e.key === ",") {
+        e.preventDefault();
+        setActiveTab("settings");
       } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "b") {
         e.preventDefault();
         if (e.shiftKey) setRightHidden((v) => !v);
@@ -1234,10 +1277,42 @@ export default function App() {
     }
   };
 
+  const openSettingsSection = useCallback(
+    (sec: SettingsSectionId) => {
+      setSettingsSection(sec);
+      setActiveTab("settings");
+      if (sec === "models") loadModels();
+      if (sec === "plugins") loadPlugins();
+      if (sec === "system") loadDashboard();
+    },
+    [loadDashboard, loadModels, loadPlugins]
+  );
+
+  const navigateToTab = useCallback(
+    (tab: TabId) => {
+      const mappedSettings = SETTINGS_TAB_MAP[tab];
+      if (mappedSettings) {
+        openSettingsSection(mappedSettings);
+        return;
+      }
+      if (tab === "settings") {
+        setActiveTab("settings");
+        if (settingsSection === "models") loadModels();
+        if (settingsSection === "plugins") loadPlugins();
+        if (settingsSection === "system") loadDashboard();
+        return;
+      }
+      setActiveTab(tab);
+      if (tab === "terminal") loadTerminal();
+      if (tab === "runs" || tab === "papers") loadDashboard();
+    },
+    [loadDashboard, loadModels, loadPlugins, loadTerminal, openSettingsSection, settingsSection]
+  );
+
   const handleQuickSlashAction = (item: SlashCommandItem) => {
     if (item.action?.startsWith("tab:")) {
       setPromptText("");
-      setActiveTab(item.action.slice(4) as TabId);
+      navigateToTab(item.action.slice(4) as TabId);
       return;
     }
     if (item.action === "new_chat") {
@@ -2026,8 +2101,14 @@ export default function App() {
       },
       {
         id: "toggle_theme",
-        label: dark ? "切换到晴空冰川蓝浅色主题" : "切换到午夜黑曜石深色主题",
-        run: () => setDark((v) => !v),
+        label: dark ? "切换到浅色主题" : "切换到深色主题",
+        run: () => toggleDarkQuick(),
+      },
+      {
+        id: "open_settings",
+        label: "打开设置中心（外观、字体、模型、技能与系统）",
+        shortcut: "Ctrl+,",
+        run: () => navigateToTab("settings"),
       },
       {
         id: "toggle_left",
@@ -2054,10 +2135,17 @@ export default function App() {
       ...NAV_ITEMS.map((nav) => ({
         id: `tab_${nav.id}`,
         label: `前往：${nav.label}`,
-        run: () => setActiveTab(nav.id),
+        run: () => navigateToTab(nav.id),
       })),
+      ...SETTINGS_NAV_GROUPS.flatMap((g) =>
+        g.items.map((item) => ({
+          id: `settings_${item.id}`,
+          label: `设置 · ${g.groupLabel} · ${item.label}`,
+          run: () => openSettingsSection(item.id),
+        }))
+      ),
     ],
-    [createNewChat, dark, hideProcess, leftHidden, rightHidden]
+    [createNewChat, dark, hideProcess, leftHidden, navigateToTab, openSettingsSection, rightHidden, toggleDarkQuick]
   );
 
   if (!authChecked) {
@@ -2089,8 +2177,8 @@ export default function App() {
     >
       {/* Far-Left Activity Dock (56px on 4px grid, crisp hairline divider) */}
       <nav className="surface-panel flex h-full w-14 shrink-0 flex-col items-center justify-between border-r border-[var(--border)] pb-3">
-        <div className="flex w-full flex-col items-center">
-          <div className="flex h-12 w-full items-center justify-center border-b border-[var(--border)]">
+        <div className="flex min-h-0 w-full flex-1 flex-col items-center overflow-hidden">
+          <div className="flex h-12 w-full shrink-0 items-center justify-center border-b border-[var(--border)]">
             <button
               type="button"
               title="DynOpt-Master 科研工作台"
@@ -2101,8 +2189,8 @@ export default function App() {
             </button>
           </div>
 
-          <div className="mt-2 flex flex-col items-center gap-1">
-            {NAV_ITEMS.map((item) => {
+          <div className="quiet-scroll mt-2 flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto px-1">
+            {NAV_ITEMS.filter((i) => i.group === "workspace").map((item) => {
               const Icon = item.icon;
               const active = activeTab === item.id;
               return (
@@ -2110,14 +2198,33 @@ export default function App() {
                   key={item.id}
                   type="button"
                   title={item.label}
-                  onClick={() => {
-                    setActiveTab(item.id);
-                    if (item.id === "models") loadModels();
-                    if (item.id === "plugins") loadPlugins();
-                    if (item.id === "terminal") loadTerminal();
-                    if (item.id === "runs" || item.id === "papers" || item.id === "system") loadDashboard();
-                  }}
-                  className={`btn-press relative flex h-9 w-9 items-center justify-center rounded-lg transition-colors ${
+                  onClick={() => navigateToTab(item.id)}
+                  className={`btn-press relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
+                    active
+                      ? "bg-[var(--bg-canvas)] text-[var(--accent)] ring-1 ring-[var(--border-strong)]"
+                      : "text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink)]"
+                  }`}
+                >
+                  {active && (
+                    <span className="absolute -left-2.5 h-4 w-0.5 rounded-r bg-[var(--accent)]" />
+                  )}
+                  <Icon className="h-4 w-4" />
+                </button>
+              );
+            })}
+
+            <span className="my-1.5 h-px w-6 shrink-0 bg-[var(--border-strong)]" />
+
+            {NAV_ITEMS.filter((i) => i.group === "research").map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  title={item.label}
+                  onClick={() => navigateToTab(item.id)}
+                  className={`btn-press relative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors ${
                     active
                       ? "bg-[var(--bg-canvas)] text-[var(--accent)] ring-1 ring-[var(--border-strong)]"
                       : "text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink)]"
@@ -2133,7 +2240,7 @@ export default function App() {
           </div>
         </div>
 
-        <div className="flex flex-col items-center gap-1">
+        <div className="flex shrink-0 flex-col items-center gap-1 border-t border-[var(--border)] pt-2">
           <button
             type="button"
             title="命令面板 (Ctrl+K)"
@@ -2145,10 +2252,26 @@ export default function App() {
           <button
             type="button"
             title={dark ? "切换浅色主题" : "切换深色主题"}
-            onClick={() => setDark((d) => !d)}
+            onClick={toggleDarkQuick}
             className="btn-press flex h-9 w-9 items-center justify-center rounded-lg text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink)]"
           >
             {dark ? <Sun strokeWidth={1.65} className="h-4 w-4" /> : <Moon strokeWidth={1.65} className="h-4 w-4" />}
+          </button>
+          <button
+            id="btnOpenSettings"
+            type="button"
+            title="设置中心 · 外观/字号/模型/技能/插件/记忆 (Ctrl+,)"
+            onClick={() => navigateToTab("settings")}
+            className={`btn-press relative flex h-9 w-9 items-center justify-center rounded-lg transition-colors ${
+              activeTab === "settings"
+                ? "bg-[var(--bg-canvas)] text-[var(--accent)] ring-1 ring-[var(--border-strong)]"
+                : "text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink)]"
+            }`}
+          >
+            {activeTab === "settings" && (
+              <span className="absolute -left-2.5 h-4 w-0.5 rounded-r bg-[var(--accent)]" />
+            )}
+            <SettingsIcon strokeWidth={1.65} className="h-4 w-4" />
           </button>
         </div>
       </nav>
@@ -2200,7 +2323,7 @@ export default function App() {
       {/* Center Main Stage (Always flex-1 min-w-0, crisp matte canvas) */}
       <main className="surface-stage flex h-full min-w-0 flex-1 flex-col overflow-hidden">
         {/* Aligned 48px Top Header Bar */}
-        <header className="@container/header flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-canvas)] px-3 @min-[560px]/header:gap-3 @min-[560px]/header:px-4">
+        <header className="@container/header flex h-12 shrink-0 items-center justify-between gap-2.5 border-b border-[var(--border)] bg-[var(--bg-canvas)] px-3.5">
           <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden @min-[560px]/header:gap-2">
             <button
               id="btnToggleLeftRail"
@@ -2238,7 +2361,12 @@ export default function App() {
             <span className="min-w-0 flex-1 truncate text-[14px] font-semibold text-[var(--ink)]">
               {activeTab === "workbench"
                 ? activeChatTitle
-                : NAV_ITEMS.find((n) => n.id === activeTab)?.label}
+                : activeTab === "settings"
+                  ? `设置 · ${
+                      SETTINGS_NAV_GROUPS.flatMap((g) => g.items).find((x) => x.id === settingsSection)?.label ||
+                      "设置中心"
+                    }`
+                  : NAV_ITEMS.find((n) => n.id === activeTab)?.label}
             </span>
           </div>
 
@@ -2401,7 +2529,7 @@ export default function App() {
               targetAgent={targetAgent}
               onSelectTargetAgent={handleSelectTargetAgent}
               onOpenWorkspaceModal={() => setWsModal({ open: true, mode: "attach" })}
-              onSwitchTab={setActiveTab}
+              onSwitchTab={navigateToTab}
               onOpenFileLink={handleOpenFileLink}
               onSubmitUserOptions={handleSubmitUserOptions}
               onToast={showToast}
@@ -2439,44 +2567,6 @@ export default function App() {
             />
           )}
 
-          {activeTab === "models" && (
-            <ModelsPanel
-              models={models}
-              presets={modelPresets}
-              kernelDefault={kernelDefault}
-              onRefresh={loadModels}
-              onSelectActiveModel={(cid) => {
-                setActiveModelKey(cid);
-                persistPrefs(cid, modelPrefs);
-              }}
-              onToast={showToast}
-            />
-          )}
-
-          {activeTab === "skills" && (
-            <SkillsPanel
-              onUseSkill={(name) => {
-                setActiveTab("workbench");
-                setPromptText(`/skill ${name} `);
-              }}
-            />
-          )}
-
-          {activeTab === "plugins" && (
-            <PluginsPanel
-              plugins={plugins}
-              onRefresh={() => {
-                loadPlugins();
-                loadSlashCommands();
-              }}
-              onUsePlugin={(pid) => {
-                setActiveTab("workbench");
-                setPromptText(`/plugin ${pid} `);
-              }}
-              onToast={showToast}
-            />
-          )}
-
           {activeTab === "runs" && <RunsPanel runs={dashboard.runs || []} onRefresh={loadDashboard} />}
 
           {activeTab === "papers" && (
@@ -2496,8 +2586,49 @@ export default function App() {
 
           {activeTab === "rag" && <RagPanel onUploaded={loadDashboard} onToast={showToast} />}
 
-          {activeTab === "system" && (
-            <SystemPanel data={dashboard} onRefresh={loadDashboard} onToast={showToast} />
+          {activeTab === "settings" && (
+            <SettingsCenter
+              section={settingsSection}
+              onSelectSection={openSettingsSection}
+              appearance={appearance}
+              isDarkResolved={dark}
+              onChangeAppearance={handleUpdateAppearance}
+              onResetAppearance={handleResetAppearance}
+              defaultPermissionMode={defaultPermissionMode}
+              onSetGlobalDefaultPermission={handleSetGlobalDefaultPermission}
+              hideProcess={hideProcess}
+              onToggleHideProcess={() => setHideProcess((v) => !v)}
+              runMode={runMode}
+              onChangeRunMode={setRunMode}
+              executionMode={executionMode}
+              onChangeExecutionMode={handleSelectExecutionMode}
+              targetAgent={targetAgent}
+              onChangeTargetAgent={handleSelectTargetAgent}
+              models={models}
+              modelPresets={modelPresets}
+              kernelDefault={kernelDefault}
+              onRefreshModels={loadModels}
+              onSelectActiveModel={(cid) => {
+                setActiveModelKey(cid);
+                persistPrefs(cid, modelPrefs);
+              }}
+              plugins={plugins}
+              onRefreshPlugins={() => {
+                loadPlugins();
+                loadSlashCommands();
+              }}
+              onUseSkill={(name) => {
+                setActiveTab("workbench");
+                setPromptText(`/skill ${name} `);
+              }}
+              onUsePlugin={(pid) => {
+                setActiveTab("workbench");
+                setPromptText(`/plugin ${pid} `);
+              }}
+              dashboard={dashboard}
+              onRefreshDashboard={loadDashboard}
+              onToast={showToast}
+            />
           )}
         </div>
       </main>

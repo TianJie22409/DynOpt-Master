@@ -93,6 +93,11 @@ from dynopt.tools.paper import (
     select_writing_norm as _sdk_select_writing_norm,
     write_tex_section as _sdk_write_tex_section,
 )
+from dynopt.tools.code_library import (
+    inspect_code_recipe as _sdk_inspect_code_recipe,
+    list_code_recipes as _sdk_list_code_recipes,
+    read_code_recipe_file as _sdk_read_code_recipe_file,
+)
 from dynopt.tools.review import (
     audit_manuscript_review_checks as _sdk_audit_manuscript_review_checks,
     list_review_rules as _sdk_list_review_rules,
@@ -1174,6 +1179,55 @@ async def save_review_report(
                 "mode": mode,
             }
         ),
+    )
+
+
+# ============================================================================
+# 阶段 8：科研编程专员（Coder）本地私有代码库三层只读工具
+# ============================================================================
+
+
+@mcp_server.tool()
+async def list_code_recipes(
+    category: str = "",
+    query: str = "",
+    limit: int = 20,
+) -> str:
+    """L1 工具：按分类或关键词检索本地私有科研代码库清单（pinn / rl / parameterized_rl / optimal_control / ode_pde_fem / deep_learning / custom）。"""
+    return await _call_sdk_tool(
+        _sdk_list_code_recipes,
+        {"category": category, "query": query, "limit": limit},
+    )
+
+
+@mcp_server.tool()
+async def inspect_code_recipe(
+    recipe_id: str,
+    include_tree: bool = True,
+) -> str:
+    """L2 工具：查看指定代码配方的 recipe.md 改参指南与目录文件树。"""
+    return await _call_sdk_tool(
+        _sdk_inspect_code_recipe,
+        {"recipe_id": recipe_id, "include_tree": include_tree},
+    )
+
+
+@mcp_server.tool()
+async def read_code_recipe_file(
+    recipe_id: str,
+    relative_path: str,
+    start_line: int = 1,
+    end_line: int = 240,
+) -> str:
+    """L3 工具：按精确行号只读查看本地代码库中的目标源码片段。"""
+    return await _call_sdk_tool(
+        _sdk_read_code_recipe_file,
+        {
+            "recipe_id": recipe_id,
+            "relative_path": relative_path,
+            "start_line": start_line,
+            "end_line": end_line,
+        },
     )
 
 

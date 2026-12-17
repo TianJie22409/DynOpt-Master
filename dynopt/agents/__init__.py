@@ -1,6 +1,7 @@
-"""DynOpt-Master 完整 8 人科研智能体团队统一出口。"""
+"""DynOpt-Master 完整 9 人科研智能体团队统一出口。"""
 
 from dynopt.agents.analyst import build_analyst_agent
+from dynopt.agents.coder import build_coder_agent
 from dynopt.agents.common import (
     make_compat_as_tool,
     make_compat_handoff,
@@ -22,6 +23,7 @@ __all__ = [
     "build_research_team",
     "build_formulator_agent",
     "build_solver_agent",
+    "build_coder_agent",
     "build_debugger_agent",
     "build_analyst_agent",
     "build_illustrator_agent",

@@ -5,6 +5,7 @@ export type AgentIdentityId =
   | "coordinator"
   | "formulator"
   | "solver"
+  | "coder"
   | "debugger"
   | "analyst"
   | "illustrator"
@@ -43,7 +44,7 @@ export const AGENT_IDENTITIES: Record<Exclude<AgentIdentityId, "project">, Agent
     zhRole: "科研总控主管",
     shortTag: "科研总控",
     description: "统筹全局任务、长期记忆与技能插件，协调专家分工与汇总交付",
-    logo: "/static/logos/agent-coordinator.webp?v=2",
+    logo: "/static/logos/agent-coordinator.webp?v=3",
     accent: "#0066CC",
     accentSoft: "rgba(0, 102, 204, 0.10)",
     accentBorder: "rgba(0, 102, 204, 0.28)",
@@ -66,6 +67,17 @@ export const AGENT_IDENTITIES: Record<Exclude<AgentIdentityId, "project">, Agent
     shortTag: "科学计算",
     description: "选配 10 套白盒求解模板，在本地 RTX CUDA 沙盒跑数值与神经算子求解",
     logo: "/static/logos/agent-solver.webp?v=2",
+    accent: "#0066CC",
+    accentSoft: "rgba(0, 102, 204, 0.10)",
+    accentBorder: "rgba(0, 102, 204, 0.28)",
+  },
+  coder: {
+    id: "coder",
+    name: "Coder",
+    zhRole: "科研编程与代码复用",
+    shortTag: "科研编程",
+    description: "搭建多文件科研工程，检索克隆本地私有代码库基线并改参迁移、冒烟验证与后台长训",
+    logo: "/static/logos/agent-coder.webp?v=1",
     accent: "#0066CC",
     accentSoft: "rgba(0, 102, 204, 0.10)",
     accentBorder: "rgba(0, 102, 204, 0.28)",
@@ -142,6 +154,7 @@ export const AGENT_SQUAD_LIST: AgentIdentity[] = [
   AGENT_IDENTITIES.coordinator,
   AGENT_IDENTITIES.formulator,
   AGENT_IDENTITIES.solver,
+  AGENT_IDENTITIES.coder,
   AGENT_IDENTITIES.verifier,
   AGENT_IDENTITIES.debugger,
   AGENT_IDENTITIES.analyst,
@@ -155,6 +168,9 @@ function matchExplicitSpecialist(raw: string): AgentIdentity | null {
   if (!s) return null;
   if (s.includes("formulator")) return AGENT_IDENTITIES.formulator;
   if (s.includes("solver")) return AGENT_IDENTITIES.solver;
+  if (s.includes("coder") || s.includes("科研编程") || s.includes("代码专员")) {
+    return AGENT_IDENTITIES.coder;
+  }
   if (s.includes("debugger")) return AGENT_IDENTITIES.debugger;
   if (s.includes("analyst")) return AGENT_IDENTITIES.analyst;
   if (s.includes("illustrator")) return AGENT_IDENTITIES.illustrator;
@@ -195,6 +211,16 @@ function inferFromToolOrStage(hint: string): AgentIdentity | null {
     s.includes("deterministicverifier")
   ) {
     return AGENT_IDENTITIES.verifier;
+  }
+  if (
+    s.includes("transfer_to_coder") ||
+    s.includes("list_code_recipes") ||
+    s.includes("inspect_code_recipe") ||
+    s.includes("read_code_recipe_file") ||
+    s.includes("clone_code_recipe_to_workspace") ||
+    s.includes("register_local_code_recipe")
+  ) {
+    return AGENT_IDENTITIES.coder;
   }
   if (
     s.includes("transfer_to_debugger") ||

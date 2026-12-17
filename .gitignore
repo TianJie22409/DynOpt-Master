@@ -35,6 +35,7 @@ data/manuscripts/
 data/uploads/
 data/browser_shots/
 data/academic_mcp_downloads/
+data/code_library/
 data/jobs/
 data/papers/*
 !data/papers/.gitkeep

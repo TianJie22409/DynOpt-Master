@@ -102,7 +102,7 @@ class StreamTurnBody(BaseModel):
     )
     target_agent: str = Field(
         default="auto",
-        description="可选指定起始执行专员（auto 表示由 Coordinator 自主调度，或指定 Formulator/Solver/Debugger/Analyst/Illustrator/PaperWriter/Reviewer）",
+        description="可选指定起始执行专员（auto 表示由 Coordinator 自主调度，或指定 Formulator/Solver/Coder/Debugger/Analyst/Illustrator/PaperWriter/Reviewer）",
     )
 
     @field_validator("enabled_mcps", mode="before")

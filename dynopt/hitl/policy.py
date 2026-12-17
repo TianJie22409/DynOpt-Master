@@ -142,6 +142,8 @@ _REVIEW_REQUIRED_TOOLS: dict[str, tuple[Literal["medium", "high"], str]] = {
     "read_local_file": ("medium", "跨目录只读读取本机本地文件"),
     "list_local_directory": ("medium", "跨目录只读浏览本机文件夹"),
     "read_document_file": ("medium", "读取本地多格式文档内容"),
+    "clone_code_recipe_to_workspace": ("medium", "从本地私有代码库克隆算法骨架到项目工作区"),
+    "register_local_code_recipe": ("medium", "将项目工作区代码沉淀保存到本地私有代码库"),
 }
 
 
@@ -250,6 +252,10 @@ def evaluate_hitl_approval(
                 detail = f"：`{str(args.get('file_path', '<未指定>')).strip()[:140]}`"
             elif tool_name == "list_local_directory":
                 detail = f"：`{str(args.get('dir_path', '<未指定>')).strip()[:140]}`"
+            elif tool_name == "clone_code_recipe_to_workspace":
+                detail = f"：`{str(args.get('recipe_id', '<未指定>')).strip()}` -> `{str(args.get('target_subdir', 'code/<recipe>')).strip()}`"
+            elif tool_name == "register_local_code_recipe":
+                detail = f"：`{str(args.get('source_subdir', '<未指定>')).strip()}` -> `{str(args.get('recipe_id', '<未指定>')).strip()}`"
             return ApprovalRequest(
                 tool_name=tool_name,
                 risk_level=risk,
@@ -396,6 +402,28 @@ def evaluate_hitl_approval(
             tool_name=tool_name,
             risk_level="medium",
             reason=f"即将在后台启动长耗时任务{tag} `{cmd[:120]}`（完成后自动唤醒汇报），是否批准启动？",
+            arguments_preview=preview,
+            call_id=call_id,
+        )
+
+    if tool_name == "clone_code_recipe_to_workspace":
+        rid = str(args.get("recipe_id", "<未指定>")).strip()
+        sub = str(args.get("target_subdir") or f"code/{rid}").strip()
+        return ApprovalRequest(
+            tool_name=tool_name,
+            risk_level="medium",
+            reason=f"即将从本地私有代码库克隆 `{rid}` 到工作区 `{sub}`，是否批准写入磁盘？",
+            arguments_preview=preview,
+            call_id=call_id,
+        )
+
+    if tool_name == "register_local_code_recipe":
+        rid = str(args.get("recipe_id", "<未指定>")).strip()
+        src = str(args.get("source_subdir", "<未指定>")).strip()
+        return ApprovalRequest(
+            tool_name=tool_name,
+            risk_level="medium",
+            reason=f"即将把工作区 `{src}` 沉淀保存到本地私有代码库 `{rid}`，是否批准写入？",
             arguments_preview=preview,
             call_id=call_id,
         )

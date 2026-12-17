@@ -9,6 +9,15 @@ export type TabId =
   | "runs"
   | "papers"
   | "rag"
+  | "system"
+  | "settings";
+
+export type SettingsSectionId =
+  | "appearance"
+  | "preferences"
+  | "models"
+  | "skills"
+  | "plugins"
   | "system";
 
 export interface UserInfo {
@@ -308,6 +317,7 @@ export type TargetAgentOption =
   | "auto"
   | "Formulator"
   | "Solver"
+  | "Coder"
   | "Debugger"
   | "Analyst"
   | "Illustrator"

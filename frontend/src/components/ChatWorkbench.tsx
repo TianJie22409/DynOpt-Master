@@ -413,6 +413,7 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
   }> = [
     { id: "Formulator", label: "Formulator", zhRole: "理论建模" },
     { id: "Solver", label: "Solver", zhRole: "数值求解" },
+    { id: "Coder", label: "Coder", zhRole: "科研编程" },
     { id: "Debugger", label: "Debugger", zhRole: "物理排障" },
     { id: "Analyst", label: "Analyst", zhRole: "数据分析" },
     { id: "Illustrator", label: "Illustrator", zhRole: "学术绘图" },
@@ -938,7 +939,7 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
                       data-copy-block="user"
                       data-copy-label="提问原文"
                       data-copy-text={userText}
-                      className="user-bubble max-w-[82%] select-text rounded-2xl rounded-br-md px-4 py-3 text-[14px] text-[var(--ink)]"
+                      className="user-bubble max-w-[82%] select-text rounded-2xl rounded-br-md px-4 py-3 text-[length:var(--font-size-prose,14px)] text-[var(--ink)]"
                     >
                       {item.injected && (
                         <div className="mb-1.5 inline-flex items-center gap-1 rounded border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)]">
@@ -1830,7 +1831,7 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
                         : "输入科研任务，键入 / 调用命令与技能，或拖入 PDF/Word 与粘贴截图"
               }
               style={{ height: `${composerHeight}px` }}
-              className="quiet-scroll w-full resize-none border-none bg-transparent px-2 py-1 text-[14px] text-[var(--ink)] outline-none placeholder:text-[var(--ink-muted)]"
+              className="quiet-scroll w-full resize-none border-none bg-transparent px-2 py-1 text-[length:var(--font-size-prose,14px)] text-[var(--ink)] outline-none placeholder:text-[var(--ink-muted)]"
             />
 
             <div className="mt-2 flex items-center justify-between gap-1.5 border-t border-[var(--border)] pt-2 @min-[480px]/composer:gap-2">

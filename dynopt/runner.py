@@ -147,6 +147,13 @@ _TOOL_STEP_LABELS: dict[str, str] = {
     "audit_manuscript_pdf": "执行四重论文排版与页限审计",
     "append_verified_bibtex": "追加核验后的可信 BibTeX 引用",
     "package_arxiv_submission": "打包 arXiv.org 官方源码上传包",
+    "list_code_recipes": "检索本地私有科研代码库与算法模板",
+    "inspect_code_recipe": "查看代码配方改参指南与目录树",
+    "read_code_recipe_file": "精读代码库目标源码片段",
+    "clone_code_recipe_to_workspace": "从私有代码库克隆基线骨架到工作区",
+    "register_local_code_recipe": "沉淀已验证课题代码至本地私有代码库",
+    "transfer_to_coder": "移交科研编程专员 Coder",
+    "transfer_to_reviewer": "移交学术审查员 Reviewer",
 }
 
 
