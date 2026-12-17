@@ -35,9 +35,10 @@ def test_seven_agent_team_topology_and_minimax_compatibility() -> None:
         "Analyst",
         "Illustrator",
         "PaperWriter",
+        "Reviewer",
     ]
 
-    # 验证 Coordinator 挂载了 3 个 as_tool 与 3 个专家 handoff
+    # 验证 Coordinator 挂载了 3 个 as_tool 与 4 个专家 handoff
     coord_tool_names = {t.name for t in team.coordinator.tools if isinstance(t, FunctionTool)}
     assert {"call_formulator", "call_solver", "call_analyst"}.issubset(coord_tool_names)
     assert "delete_indexed_literature" in coord_tool_names
@@ -47,10 +48,11 @@ def test_seven_agent_team_topology_and_minimax_compatibility() -> None:
         "transfer_to_debugger",
         "transfer_to_illustrator",
         "transfer_to_paper_writer",
+        "transfer_to_reviewer",
     }
 
-    # 验证双向 handoff：三位独立专家均可交回 Coordinator
-    for specialist in (team.debugger, team.illustrator, team.paper_writer):
+    # 验证双向 handoff：四位独立专家均可交回 Coordinator
+    for specialist in (team.debugger, team.illustrator, team.paper_writer, team.reviewer):
         h_names = {h.tool_name for h in specialist.handoffs if isinstance(h, Handoff)}
         assert "transfer_to_coordinator" in h_names
 
@@ -70,6 +72,7 @@ def test_seven_agent_team_topology_and_minimax_compatibility() -> None:
     assert len(team.coordinator.output_guardrails) >= 1
     assert len(team.analyst.output_guardrails) >= 1
     assert len(team.paper_writer.output_guardrails) >= 1
+    assert len(team.reviewer.output_guardrails) >= 1
 
 
 def test_run_state_compact_summary_keeps_context_lightweight() -> None:

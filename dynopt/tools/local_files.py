@@ -213,12 +213,13 @@ def _is_sensitive_path(path: Path) -> Optional[str]:
 
 
 def is_path_within_standard_roots(path: Path) -> bool:
-    """判断路径是否位于当前激活工作区、`data/papers/` 或 `runs/` 标准目录内。"""
+    """判断路径是否位于当前激活工作区、`data/papers/`、`data/uploads/` 或 `runs/` 标准目录内。"""
     ws_root = get_active_workspace_root().resolve()
     cfg = get_settings()
     std_roots = (
         ws_root,
         (cfg.resolved_data_dir / "papers").resolve(),
+        (cfg.resolved_data_dir / "uploads").resolve(),
         cfg.resolved_runs_dir.resolve(),
     )
     return any(_is_within(path, r) for r in std_roots)
@@ -237,8 +238,9 @@ def resolve_local_readable_path(path_str: str, *, allow_dir: bool = False) -> Pa
     ws_root = get_active_workspace_root().resolve()
     cfg = get_settings()
     papers_dir = (cfg.resolved_data_dir / "papers").resolve()
+    uploads_dir = (cfg.resolved_data_dir / "uploads").resolve()
     runs_dir = cfg.resolved_runs_dir.resolve()
-    std_roots = (ws_root, papers_dir, runs_dir)
+    std_roots = (ws_root, papers_dir, uploads_dir, runs_dir)
 
     raw_p = Path(clean).expanduser()
     if raw_p.is_absolute():
@@ -246,7 +248,7 @@ def resolve_local_readable_path(path_str: str, *, allow_dir: bool = False) -> Pa
     else:
         cand = (ws_root / raw_p).resolve()
         if not cand.exists():
-            for alt_root in (papers_dir, runs_dir):
+            for alt_root in (papers_dir, uploads_dir, runs_dir):
                 alt_cand = (alt_root / raw_p).resolve()
                 if alt_cand.exists():
                     cand = alt_cand
@@ -410,6 +412,46 @@ def read_local_file_content(
     if ext == ".xlsx":
         data = _read_xlsx_stdlib(target, max_rows=80)
         return {**common, **data}
+
+    if ext == ".pptx":
+        slides_out: list[str] = []
+        total_slides = 0
+        try:
+            from pptx import Presentation  # type: ignore
+
+            prs = Presentation(str(target))
+            total_slides = len(prs.slides)
+            for idx, slide in enumerate(prs.slides, start=1):
+                lines: list[str] = []
+                for shape in slide.shapes:
+                    if getattr(shape, "has_text_frame", False) and shape.text_frame is not None:
+                        txt = shape.text_frame.text.strip()
+                        if txt:
+                            lines.append(txt)
+                    if getattr(shape, "has_table", False) and shape.table is not None:
+                        for row in shape.table.rows:
+                            cells = [c.text.strip().replace("\n", " ") for c in row.cells]
+                            if any(cells):
+                                lines.append(" | ".join(cells))
+                slides_out.append(f"--- Slide {idx}/{total_slides} ---\n" + "\n".join(lines))
+        except ImportError:
+            with zipfile.ZipFile(target, "r") as zf:
+                slide_files = sorted(
+                    n for n in zf.namelist() if n.startswith("ppt/slides/slide") and n.endswith(".xml")
+                )
+                total_slides = len(slide_files)
+                for idx, sf in enumerate(slide_files, start=1):
+                    root = ET.fromstring(zf.read(sf))
+                    texts = [el.text.strip() for el in root.iter() if el.tag.endswith("}t") and el.text and el.text.strip()]
+                    slides_out.append(f"--- Slide {idx}/{total_slides} ---\n" + "\n".join(texts))
+        joined = "\n\n".join(slides_out)
+        return {
+            **common,
+            "format": "pptx",
+            "total_slides": total_slides,
+            "truncated": len(joined) > limit,
+            "content": joined[:limit],
+        }
 
     if ext in (".csv", ".tsv"):
         delim = "\t" if ext == ".tsv" else ","

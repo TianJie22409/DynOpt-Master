@@ -490,7 +490,7 @@ function registerIpc() {
 }
 
 if (process.platform === "win32") {
-  app.setAppUserModelId("com.dynopt.master.workbench.a3");
+  app.setAppUserModelId("com.dynopt.master.workbench.s6");
 }
 
 app.whenReady().then(async () => {

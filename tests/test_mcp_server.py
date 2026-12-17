@@ -89,6 +89,10 @@ def test_mcp_server_tool_registry_and_decoupling() -> None:
         "audit_manuscript_pdf",
         "package_arxiv_submission",
         "render_pdf_pages_preview",
+        "list_review_rules",
+        "load_review_rule",
+        "audit_manuscript_review_checks",
+        "save_review_report",
     }
     missing = expected_core - names
     assert not missing, f"MCP Server 缺少核心工具: {sorted(missing)}"

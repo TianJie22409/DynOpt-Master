@@ -23,6 +23,7 @@ from dynopt.knowledge import get_default_knowledge_base
 from dynopt.mcp_client import load_mcp_config
 from dynopt.memory import MemoryCategory, get_default_memory_store
 from dynopt.tools.document import _read_xlsx_stdlib
+from dynopt.tools.elsevier import get_elsevier_provider_status
 
 router = APIRouter(prefix="/api", tags=["dashboard"])
 
@@ -239,6 +240,13 @@ def dashboard_overview(
             ]
         except Exception:
             mcp_cfgs = []
+
+    try:
+        els_status = get_elsevier_provider_status()
+        if not any(str(c.get("name") or "") == "elsevier_research" for c in mcp_cfgs):
+            mcp_cfgs.append(els_status)
+    except Exception:
+        pass
 
     try:
         bench = validate_benchmark_integrity()
@@ -487,6 +495,7 @@ def _assert_not_sensitive_file(path: Path) -> None:
     lower_name = path.name.lower()
     if (
         lower_name in _SENSITIVE_FILE_NAMES
+        or lower_name.endswith(".meta.json")
         or (lower_name.startswith(".env.") and lower_name != ".env.example")
         or path.suffix.lower() in _SENSITIVE_SUFFIXES
         or any(part.lower() == ".git" for part in path.parts)
@@ -943,6 +952,19 @@ def _resolve_preview_file(
 
     # 检查是否存在显式越权遍历（如 ../../outside）
     norm_slashes = clean.replace("\\", "/")
+    if norm_slashes.startswith("/api/uploads/file/"):
+        raw_fid = urllib.parse.unquote(norm_slashes[len("/api/uploads/file/") :]).split("?", 1)[0]
+        clean_fid = Path(raw_fid).name
+        if clean_fid != raw_fid or ".." in raw_fid or clean_fid.lower().endswith(".meta.json"):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="非法上传文件路径。")
+        up_cand = (settings.resolved_uploads_dir / clean_fid).resolve()
+        if not _is_within_any(up_cand, allowed_roots):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="越权访问上传目录。")
+        _assert_not_sensitive_file(up_cand)
+        if not up_cand.is_file():
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"上传文件不存在：{clean_fid}")
+        return up_cand, active_root, p_no, l_start, l_end
+
     p_obj = Path(clean)
 
     if p_obj.is_absolute():
@@ -1050,11 +1072,26 @@ def preview_file_in_sidebar(
     except ValueError:
         pass
 
+    display_name = resolved.name
     display_path = workspace_rel_path or resolved.name
+    try:
+        up_dir = request.app.state.web_settings.resolved_uploads_dir
+        if resolved.is_relative_to(up_dir):
+            meta_file = resolved.parent / f"{resolved.name}.meta.json"
+            if meta_file.is_file():
+                meta_obj = json.loads(meta_file.read_text(encoding="utf-8"))
+                orig_fn = str(meta_obj.get("filename") or "").strip()
+                if orig_fn:
+                    display_name = orig_fn
+                    if not workspace_rel_path:
+                        display_path = orig_fn
+    except Exception:
+        pass
+
     base: dict[str, Any] = {
         "status": "ok",
         "path": str(resolved),
-        "name": resolved.name,
+        "name": display_name,
         "display_path": display_path,
         "ext": ext,
         "size": size,

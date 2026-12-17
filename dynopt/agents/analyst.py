@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
 from agents import Agent
 
-from dynopt.agents.common import make_guarded_sandbox_tool, read_run_state
+from dynopt.agents.common import make_guarded_sandbox_tool, read_run_state, render_runtime_mode_block
 from dynopt.context import RunState
 from dynopt.guardrails import numerical_fidelity_output_guardrail
 from dynopt.hitl import HitlPolicy
@@ -30,10 +30,19 @@ ANALYST_INSTRUCTIONS = """你是 DynOpt-Master 的实验数据分析与科研报
 """
 
 
+def _build_analyst_instructions(ctx: Any, _agent: Any) -> str:
+    base = with_human_style(ANALYST_INSTRUCTIONS)
+    state = getattr(ctx, "context", None) if ctx is not None else None
+    mode_block = render_runtime_mode_block(state)
+    if mode_block:
+        return f"{base}\n\n{mode_block}"
+    return base
+
+
 def build_analyst_agent(model, *, hitl_policy: Optional[HitlPolicy] = None) -> Agent[RunState]:
     return Agent[RunState](
         name="Analyst",
-        instructions=with_human_style(ANALYST_INSTRUCTIONS),
+        instructions=_build_analyst_instructions,
         model=model,
         tools=[
             read_solver_template,

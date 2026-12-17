@@ -138,6 +138,7 @@ _REVIEW_REQUIRED_TOOLS: dict[str, tuple[Literal["medium", "high"], str]] = {
     "compile_latex_pdf": ("medium", "调用 TeX Live 编译 LaTeX 论文 PDF"),
     "run_diagram_script": ("medium", "执行 Python 绘图脚本生成框架图"),
     "download_and_ingest_arxiv": ("medium", "从 arXiv 下载论文并写入本地文献库"),
+    "fetch_and_ingest_elsevier_article": ("medium", "从 Elsevier 官方接口拉取论文全文并写入本地文献库"),
     "read_local_file": ("medium", "跨目录只读读取本机本地文件"),
     "list_local_directory": ("medium", "跨目录只读浏览本机文件夹"),
     "read_document_file": ("medium", "读取本地多格式文档内容"),

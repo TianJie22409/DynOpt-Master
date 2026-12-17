@@ -12,6 +12,7 @@ from dynopt.knowledge import list_indexed_literature, search_research_literature
 from dynopt.streaming import with_human_style
 from dynopt.tools.academic import download_and_ingest_arxiv, verify_citation_doi
 from dynopt.tools.conventions import load_math_convention_section
+from dynopt.tools.elsevier import make_fetch_elsevier_article_tool, search_elsevier_literature
 from dynopt.tools.local_files import read_local_file
 from dynopt.tools.symbolic import derive_optimal_control_system, verify_symbolic_equations
 
@@ -65,6 +66,8 @@ def build_formulator_agent(model, *, mcp_servers: Optional[list[Any]] = None) ->
             load_math_convention_section,
             verify_citation_doi,
             download_and_ingest_arxiv,
+            search_elsevier_literature,
+            make_fetch_elsevier_article_tool(),
             read_local_file,
             save_formulation_to_state,
             read_run_state,

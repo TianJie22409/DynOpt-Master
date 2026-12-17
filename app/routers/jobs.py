@@ -210,6 +210,7 @@ async def run_autonomous_chat_turn(
     execution_mode = str(run_meta.get("execution_mode") or "standard")
     if execution_mode not in ("standard", "plan", "goal"):
         execution_mode = "standard"
+    target_agent = str(run_meta.get("target_agent") or "auto")
 
     try:
         model_selection = resolve_user_model_selection(db, user_id, model_config_id)
@@ -240,6 +241,7 @@ async def run_autonomous_chat_turn(
     run_state.enabled_mcps = list(enabled_mcps)
     run_state.retrieval_scope_controlled = True
     run_state.execution_mode = execution_mode  # type: ignore[assignment]
+    run_state.target_agent = target_agent
     prev_history = list(chat.get("history") or [])
     custom_runner = getattr(app.state, "custom_runner", None)
 
@@ -380,6 +382,7 @@ async def run_autonomous_chat_turn(
                 permission_mode=permission_mode,
                 enabled_mcps=enabled_mcps,
                 execution_mode=execution_mode,  # type: ignore[arg-type]
+                target_agent=target_agent,
                 cancel_event=cancel_event,
                 injected_messages=inject_queue,
             )

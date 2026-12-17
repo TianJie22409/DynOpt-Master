@@ -324,23 +324,99 @@ def make_delete_literature_tool(hitl_policy: Optional[HitlPolicy] = None) -> Fun
 
 ExecutionMode = Literal["standard", "plan", "goal"]
 
+TargetAgentName = Literal[
+    "auto",
+    "Coordinator",
+    "Formulator",
+    "Solver",
+    "Debugger",
+    "Analyst",
+    "Illustrator",
+    "PaperWriter",
+    "Reviewer",
+]
+
+_TARGET_AGENT_ALIASES: dict[str, TargetAgentName] = {
+    "auto": "auto",
+    "自动": "auto",
+    "默认": "auto",
+    "coordinator": "Coordinator",
+    "coord": "Coordinator",
+    "总控": "Coordinator",
+    "formulator": "Formulator",
+    "建模": "Formulator",
+    "推导": "Formulator",
+    "solver": "Solver",
+    "求解": "Solver",
+    "debugger": "Debugger",
+    "排障": "Debugger",
+    "analyst": "Analyst",
+    "分析": "Analyst",
+    "illustrator": "Illustrator",
+    "绘图": "Illustrator",
+    "画图": "Illustrator",
+    "paperwriter": "PaperWriter",
+    "paper_writer": "PaperWriter",
+    "paper-writer": "PaperWriter",
+    "paper": "PaperWriter",
+    "论文": "PaperWriter",
+    "写作": "PaperWriter",
+    "reviewer": "Reviewer",
+    "review": "Reviewer",
+    "referee": "Reviewer",
+    "审查": "Reviewer",
+    "审查员": "Reviewer",
+    "审稿": "Reviewer",
+    "审稿人": "Reviewer",
+    "内审": "Reviewer",
+    "外审": "Reviewer",
+}
+
+
+def normalize_target_agent(raw: Any) -> TargetAgentName:
+    """规范化用户指定的起始执行专员（默认 auto，由 Coordinator 自动调度）。"""
+    cleaned = str(raw or "auto").strip()
+    if not cleaned:
+        return "auto"
+    key = cleaned.lower().replace(" ", "")
+    return _TARGET_AGENT_ALIASES.get(key, "auto")
+
 KNOWN_RESEARCH_MCP_ALIASES: dict[str, str] = {
     "arxiv": "arxiv_research",
     "arxiv_research": "arxiv_research",
     "lacuna": "lacuna_research",
     "lacuna_research": "lacuna_research",
+    "elsevier": "elsevier_research",
+    "sciencedirect": "elsevier_research",
+    "scopus": "elsevier_research",
+    "elsevier_research": "elsevier_research",
+    "academic": "academic_mcp",
+    "academic-mcp": "academic_mcp",
+    "academic_mcp": "academic_mcp",
+    "academic_research": "academic_mcp",
 }
 
 MCP_DISPLAY_LABELS: dict[str, str] = {
     "arxiv_research": "arXiv MCP",
     "lacuna_research": "Lacuna MCP",
+    "elsevier_research": "Elsevier ScienceDirect",
+    "academic_mcp": "Academic MCP",
 }
 
-# 未勾选外部 arXiv/Lacuna 检索源时，剥离外部学术论文检索/下载工具，确保文献检索严格仅走本地数据库
+ELSEVIER_LITERATURE_TOOLS: frozenset[str] = frozenset(
+    {
+        "search_elsevier_literature",
+        "fetch_and_ingest_elsevier_article",
+    }
+)
+
+# 未勾选外部检索源时，剥离外部学术论文检索/下载工具，确保文献检索严格仅走本地数据库
 LOCAL_ONLY_BLOCKED_LITERATURE_TOOLS: frozenset[str] = frozenset(
     {
         "search_academic_papers",
         "download_and_ingest_arxiv",
+        "search_elsevier_literature",
+        "fetch_and_ingest_elsevier_article",
     }
 )
 
@@ -354,12 +430,15 @@ PLAN_MODE_BLOCKED_TOOLS: frozenset[str] = frozenset(
         "run_in_cuda_sandbox",
         "run_python_analysis",
         "delete_indexed_literature",
+        "fetch_and_ingest_elsevier_article",
+        "download_and_ingest_arxiv",
         "init_latex_project",
         "write_tex_section",
         "compile_latex_pdf",
         "package_arxiv_submission",
         "run_diagram_script",
         "plot_control_trajectories",
+        "save_review_report",
         "delegate_to_external_agent",
         "call_solver",
         "call_analyst",
@@ -400,11 +479,16 @@ def filter_agent_tools(
     *,
     local_literature_only: bool = False,
     execution_mode: ExecutionMode = "standard",
+    enabled_mcps: Optional[list[str]] = None,
 ) -> list[Any]:
     """按检索范围与执行模式对 Agent 工具列表做确定性过滤（零副作用、100% 硬隔离）。"""
     blocked: set[str] = set()
     if local_literature_only:
         blocked.update(LOCAL_ONLY_BLOCKED_LITERATURE_TOOLS)
+    elif enabled_mcps is not None:
+        norm = set(normalize_enabled_mcps(enabled_mcps))
+        if "elsevier_research" not in norm:
+            blocked.update(ELSEVIER_LITERATURE_TOOLS)
     if execution_mode == "plan":
         blocked.update(PLAN_MODE_BLOCKED_TOOLS)
     if not blocked:
@@ -423,15 +507,25 @@ def render_runtime_mode_block(state: Optional[RunState]) -> str:
     if scope_controlled or enabled_mcps:
         if enabled_mcps:
             labels = " + ".join(MCP_DISPLAY_LABELS.get(m, m) for m in enabled_mcps)
+            extra_notes: list[str] = []
+            if "elsevier_research" in enabled_mcps:
+                extra_notes.append(
+                    "- 已开启 Elsevier ScienceDirect 校园网官方接口：请优先使用 `search_elsevier_literature` 按期刊/年份精准检索，并用 `fetch_and_ingest_elsevier_article` 拉取最相关 1~3 篇全文 XML 自动写入本地文献库（严禁批量扫库）。"
+                )
+            if "academic_mcp" in enabled_mcps:
+                extra_notes.append(
+                    "- 已开启 Academic MCP 多源聚合服务：可调用 `academic_paper_search` 跨 CrossRef / Semantic Scholar / arXiv / PubMed / Springer / IEEE / ScienceDirect / Scopus / Google Scholar 等 18 源并行查文献，调用 `academic_paper_read` 读取正文或 `academic_paper_download(ingest_to_rag=True)` 下载 PDF 并沉淀到本地文献库。"
+                )
+            extra_block = ("\n" + "\n".join(extra_notes)) if extra_notes else ""
             blocks.append(
                 f"【外部科研检索已开启：{labels}】\n"
-                f"文献检索阶段请先查本地科研文献库，同时主动结合已开启的 {labels} 外部检索源补充最新相关论文与知识图谱线索。"
+                f"文献检索阶段请先查本地科研文献库，同时主动结合已开启的 {labels} 外部检索源补充最新相关论文与知识图谱线索。{extra_block}"
             )
         else:
             blocks.append(
                 "【检索范围限定：仅本地科研文献库】\n"
-                "用户未开启 arXiv / Lacuna 外部检索。文献检索阶段请仅使用本地数据库（`search_research_literature` / `list_indexed_literature`），"
-                "切勿主动触发外部 arXiv、Lacuna 或在线学术检索；若本地库缺少所需文献，请直接如实说明并提示用户可在输入框左下角「+」菜单勾选开启 arXiv / Lacuna MCP。"
+                "用户未开启 Academic MCP / Elsevier / arXiv / Lacuna 外部检索。文献检索阶段请仅使用本地数据库（`search_research_literature` / `list_indexed_literature`），"
+                "切勿主动触发外部 Academic MCP、Elsevier、arXiv、Lacuna 或在线学术检索；若本地库缺少所需文献，请直接如实说明并提示用户可在输入框左下角「+」菜单勾选开启对应外部检索源。"
             )
 
     mode = normalize_execution_mode(getattr(state, "execution_mode", "standard"))

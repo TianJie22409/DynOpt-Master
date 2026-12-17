@@ -158,6 +158,7 @@ def create_app(
         mcp_servers=None,
         local_literature_only: bool = False,
         execution_mode: str = "standard",
+        enabled_mcps=None,
     ) -> ResearchTeam:
         core = _bootstrap_kernel_once()
         resolved_mcps = (
@@ -173,6 +174,7 @@ def create_app(
             mcp_servers=resolved_mcps,
             local_literature_only=local_literature_only,
             execution_mode=execution_mode,  # type: ignore[arg-type]
+            enabled_mcps=enabled_mcps,
         )
 
     app.state.get_or_build_team = _get_or_build_team
@@ -200,6 +202,16 @@ def create_app(
 
     if settings.static_dir.is_dir():
         app.mount("/static", StaticFiles(directory=str(settings.static_dir)), name="static")
+
+    @app.get("/favicon.ico")
+    def serve_favicon():
+        ico_path = Path(settings.static_dir) / "logos" / "favicon.ico"
+        if ico_path.is_file():
+            return FileResponse(str(ico_path), media_type="image/x-icon", headers={"Cache-Control": "no-cache"})
+        png_path = Path(settings.static_dir) / "logos" / "favicon-32.png"
+        if png_path.is_file():
+            return FileResponse(str(png_path), media_type="image/png", headers={"Cache-Control": "no-cache"})
+        return JSONResponse(status_code=404, content={"detail": "favicon not found"})
 
     @app.get("/")
     def serve_index():

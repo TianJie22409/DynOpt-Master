@@ -93,6 +93,12 @@ from dynopt.tools.paper import (
     select_writing_norm as _sdk_select_writing_norm,
     write_tex_section as _sdk_write_tex_section,
 )
+from dynopt.tools.review import (
+    audit_manuscript_review_checks as _sdk_audit_manuscript_review_checks,
+    list_review_rules as _sdk_list_review_rules,
+    load_review_rule as _sdk_load_review_rule,
+    save_review_report as _sdk_save_review_report,
+)
 from dynopt.tools.symbolic import (
     derive_optimal_control_system as _sdk_derive_optimal_control_system,
     verify_symbolic_equations as _sdk_verify_symbolic_equations,
@@ -1120,6 +1126,54 @@ async def render_pdf_pages_preview(pdf_path: str, pages: Optional[list[int]] = N
     return await _call_sdk_tool(
         _sdk_render_pdf_pages_preview,
         _clean_payload({"pdf_path": pdf_path, "pages": pages}),
+    )
+
+
+# ============================================================================
+# 阶段 7：学术审查员（Reviewer）四层渐进规则与 L4 机械体检工具
+# ============================================================================
+
+
+@mcp_server.tool()
+async def list_review_rules() -> str:
+    """L1 工具：列出学术审查员内置的全部 L2/L3 审稿规则模块与科研审稿经验卡目录。"""
+    return await _call_sdk_tool(_sdk_list_review_rules, {})
+
+
+@mcp_server.tool()
+async def load_review_rule(rule_id: str) -> str:
+    """L2/L3 工具：按需加载指定审稿规则模块正文（self_audit / peer_review / domain_tracks / macro_logic_and_evidence / grammar_and_latex / experience_cards）。"""
+    return await _call_sdk_tool(_sdk_load_review_rule, {"rule_id": rule_id})
+
+
+@mcp_server.tool()
+async def audit_manuscript_review_checks(
+    target_path: str,
+    mode: str = "self_audit",
+) -> str:
+    """L4 确定性审稿机械体检：对 .tex / LaTeX 目录 / .pdf / .docx / .md 执行全文 AI 腔、破折号、LaTeX L1–L12、未引用公式与统计规范快筛。"""
+    return await _call_sdk_tool(
+        _sdk_audit_manuscript_review_checks,
+        {"target_path": target_path, "mode": mode},
+    )
+
+
+@mcp_server.tool()
+async def save_review_report(
+    report_markdown: str,
+    filename: Optional[str] = None,
+    mode: str = "self_audit",
+) -> str:
+    """将完整 Markdown 审稿报告落盘至隔离目录 `results/reviews/`（严禁修改稿件或源码）。"""
+    return await _call_sdk_tool(
+        _sdk_save_review_report,
+        _clean_payload(
+            {
+                "report_markdown": report_markdown,
+                "filename": filename,
+                "mode": mode,
+            }
+        ),
     )
 
 

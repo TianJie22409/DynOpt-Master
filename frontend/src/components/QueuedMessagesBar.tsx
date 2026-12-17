@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, Clock, CornerDownRight, Image as ImageIcon, Pencil, Trash2, X } from "lucide-react";
+import { Check, Clock, CornerDownRight, FileText, Image as ImageIcon, Pencil, Trash2, X } from "lucide-react";
 import { IOS_SPRING, IOS_SPRING_SNAPPY } from "@/lib/motion";
 import type { QueuedMessageItem } from "@/types";
 
@@ -113,12 +113,23 @@ export const QueuedMessagesBar: React.FC<QueuedMessagesBarProps> = ({
                         {idx + 1}
                       </span>
                       <span className="truncate text-[13px] text-[var(--ink)]">
-                        {item.text || "仅包含图片"}
+                        {item.text ||
+                          (item.files?.length && item.images.length
+                            ? "仅包含图片与文档"
+                            : item.files?.length
+                              ? "仅包含文档附件"
+                              : "仅包含图片")}
                       </span>
                       {item.images.length > 0 && (
                         <span className="inline-flex shrink-0 items-center gap-1 font-mono-code text-[11px] text-[var(--ink-muted)]">
                           <ImageIcon strokeWidth={1.65} className="h-3.5 w-3.5" />
                           {item.images.length}
+                        </span>
+                      )}
+                      {item.files && item.files.length > 0 && (
+                        <span className="inline-flex shrink-0 items-center gap-1 font-mono-code text-[11px] text-[var(--ink-muted)]">
+                          <FileText strokeWidth={1.65} className="h-3.5 w-3.5" />
+                          {item.files.length}
                         </span>
                       )}
                     </div>

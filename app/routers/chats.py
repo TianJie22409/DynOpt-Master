@@ -20,11 +20,13 @@ from app.routers.models import (
     build_runtime_from_config,
     resolve_user_model_selection,
 )
+from app.routers.uploads import extract_uploaded_document_safe, read_uploaded_file_meta
 from app.routers.workspace import ensure_active_workspace, ensure_active_workspace_for_app
 from dynopt.agents.common import (
     MCP_DISPLAY_LABELS,
     normalize_enabled_mcps,
     normalize_execution_mode,
+    normalize_target_agent,
 )
 from dynopt.context import RunState
 from dynopt.context_compact import CompactionConfig
@@ -39,6 +41,7 @@ from dynopt.multimodal import build_multimodal_user_item
 from dynopt.runner import ApprovalHandler, StreamEvent, stream_agent_turn
 from dynopt.skills import load_skill_content
 from dynopt.tools.background_jobs import reset_active_job_context, set_active_job_context
+from dynopt.tools.elsevier import get_elsevier_provider_status
 from dynopt.tools.interaction import reset_user_options_handler, set_user_options_handler
 from dynopt.tools.workspace import reset_active_workspace_root, set_active_workspace_root
 from dynopt.workflow import WorkflowEngine
@@ -77,23 +80,29 @@ class CancelChatBody(BaseModel):
 class InjectChatBody(BaseModel):
     message: str = Field(default="", max_length=20000)
     images: list[str] = Field(default_factory=list, description="可选随追加问题一起上传的图片 image_id 列表")
+    files: list[str] = Field(default_factory=list, description="可选随追加问题一起上传的文档 file_id 列表")
 
 
 class StreamTurnBody(BaseModel):
     message: str = Field(default="", max_length=20000)
     mode: Literal["chat", "solve"] = "chat"
     images: list[str] = Field(default_factory=list, description="通过 /api/uploads/image 上传的图片 image_id 列表")
+    files: list[str] = Field(default_factory=list, description="通过 /api/uploads/file 上传的文档 file_id 列表")
     model_config_id: Optional[str] = Field(default=None, description="可选指定本次对话使用的自定义模型 config_id")
     reasoning_effort: Optional[str] = Field(default=None, description="可选覆盖本次对话的思考强度（按模型官方支持档位）")
     context_window: Optional[int] = Field(default=None, description="可选覆盖本次对话的上下文窗口（支持整数或 '128K'/'1M'）")
     permission_mode: Optional[str] = Field(default=None, description="可选指定本次对话的项目本地权限档位（默认跟随当前活动工作区配置）")
     enabled_mcps: list[str] = Field(
         default_factory=list,
-        description="本次显式开启的外部科研 MCP 检索源（arxiv_research / lacuna_research）；空列表表示仅查本地文献库",
+        description="本次显式开启的外部科研 MCP 检索源（academic_mcp / elsevier_research / arxiv_research / lacuna_research）；空列表表示仅查本地文献库",
     )
     execution_mode: Literal["standard", "plan", "goal"] = Field(
         default="standard",
         description="执行模式：standard（标准）/ plan（计划模式）/ goal（目标模式）",
+    )
+    target_agent: str = Field(
+        default="auto",
+        description="可选指定起始执行专员（auto 表示由 Coordinator 自主调度，或指定 Formulator/Solver/Debugger/Analyst/Illustrator/PaperWriter/Reviewer）",
     )
 
     @field_validator("enabled_mcps", mode="before")
@@ -105,6 +114,11 @@ class StreamTurnBody(BaseModel):
     @classmethod
     def _validate_execution_mode(cls, value: Any) -> str:
         return normalize_execution_mode(value)
+
+    @field_validator("target_agent", mode="before")
+    @classmethod
+    def _validate_target_agent(cls, value: Any) -> str:
+        return normalize_target_agent(value)
 
     @field_validator("permission_mode", mode="before")
     @classmethod
@@ -345,11 +359,15 @@ async def inject_chat_message(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="会话不存在或无权访问。")
 
     image_paths = _resolve_uploaded_image_paths(request, body.images)
+    attached_files = _resolve_uploaded_files(request, body.files)
     clean_message = body.message.strip()
-    if not clean_message and not image_paths:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请输入消息文本或上传至少一张图片。")
-    if not clean_message and image_paths:
-        clean_message = "请阅读我上传的图片内容并进行分析。"
+    if not clean_message and not image_paths and not attached_files:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="请输入消息文本，或上传至少一张图片/一份文档。",
+        )
+    if not clean_message:
+        clean_message = _default_attachment_prompt(image_paths=image_paths, attached_files=attached_files)
 
     active_runs: dict[str, dict[str, Any]] = getattr(request.app.state, "active_runs", {})
     entry = active_runs.get(chat_id)
@@ -368,11 +386,15 @@ async def inject_chat_message(
         return {"status": "ok", "injected": False, "mode": "fallback_send", "chat_id": chat_id}
 
     expanded_msg = _expand_skill_prefix(clean_message)
+    files_ctx = _format_attached_files_context(request, attached_files)
+    model_msg = f"{expanded_msg}\n\n{files_ctx}" if files_ctx else expanded_msg
+    serialized_files = _serialize_attached_files(attached_files)
     inject_payload: dict[str, Any] = {
         "content": clean_message,
-        "model_content": expanded_msg,
-        "input_item": build_multimodal_user_item(expanded_msg, image_paths) if image_paths else None,
+        "model_content": model_msg,
+        "input_item": build_multimodal_user_item(model_msg, image_paths) if image_paths else None,
         "images": [f"/api/uploads/image/{p.name}" for p in image_paths],
+        "files": serialized_files,
         "image_paths": list(image_paths),
         "injected": True,
     }
@@ -401,6 +423,177 @@ def _resolve_uploaded_image_paths(request: Request, image_ids: list[str]) -> lis
         if p.is_file():
             out.append(p)
     return out
+
+
+def _resolve_uploaded_files(request: Request, file_ids: list[str]) -> list[dict[str, Any]]:
+    """按严格单文件名 Path-Jail 解析用户随本轮消息上传的文档列表，并回填原始文件名与元信息。"""
+    up_dir = request.app.state.web_settings.resolved_uploads_dir
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for fid in file_ids:
+        clean = Path(fid).name
+        if not clean or clean != fid or ".." in fid or clean.lower().endswith(".meta.json") or clean in seen:
+            continue
+        p = (up_dir / clean).resolve()
+        try:
+            p.relative_to(up_dir)
+        except ValueError:
+            continue
+        if not p.is_file():
+            continue
+        seen.add(clean)
+        meta = read_uploaded_file_meta(p)
+        ext = p.suffix.lower()
+        out.append(
+            {
+                "file_id": clean,
+                "filename": str(meta.get("filename") or clean),
+                "ext": str(meta.get("ext") or ext),
+                "size": int(meta.get("size") or p.stat().st_size),
+                "format": str(meta.get("format") or ext.lstrip(".") or "text"),
+                "page_count": meta.get("page_count"),
+                "slide_count": meta.get("slide_count"),
+                "sheet_count": meta.get("sheet_count"),
+                "url": f"/api/uploads/file/{clean}",
+                "abs_path": str(p),
+                "path": p,
+            }
+        )
+    return out
+
+
+def _serialize_attached_files(attached_files: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """去除内部 Path 对象，生成可直接落盘 SQLite 与推给前端渲染的干净附件列表。"""
+    return [
+        {k: v for k, v in item.items() if k != "path"}
+        for item in attached_files
+    ]
+
+
+def _default_attachment_prompt(
+    *,
+    image_paths: list[Path],
+    attached_files: list[dict[str, Any]],
+) -> str:
+    if attached_files and image_paths:
+        return "请阅读我上传的图片和文件内容并进行分析。"
+    if attached_files:
+        names = "、".join(str(f.get("filename") or f.get("file_id")) for f in attached_files[:3])
+        suffix = "等" if len(attached_files) > 3 else ""
+        return f"请阅读我上传的文件（{names}{suffix}）并进行分析。"
+    return "请阅读我上传的图片内容并进行分析。"
+
+
+def _format_table_rows(rows: list[list[str]], *, max_rows: int = 40, max_cols: int = 16) -> str:
+    lines: list[str] = []
+    for row in rows[:max_rows]:
+        cells = [str(c or "").replace("\r", " ").replace("\n", " ").strip() for c in row[:max_cols]]
+        lines.append(" | ".join(cells))
+    if len(rows) > max_rows:
+        lines.append(f"...（其余 {len(rows) - max_rows} 行已省略）")
+    return "\n".join(lines)
+
+
+def _format_attached_files_context(
+    request: Request,
+    attached_files: list[dict[str, Any]],
+    *,
+    max_per_file: int = 10000,
+    max_total: int = 24000,
+) -> str:
+    """提取用户上传文档的可读正文与磁盘路径，以结构化上下文块注入本轮 Agent 输入。"""
+    if not attached_files:
+        return ""
+    up_dir = request.app.state.web_settings.resolved_uploads_dir
+    remaining = max_total
+    blocks: list[str] = [
+        "[用户随本条消息上传的文档附件]",
+        "以下为系统自动提取的附件内容预览与本机绝对路径。若文档较长、被截断、或需要翻看后续页码/运行 Python 处理表格，可直接调用 `read_document_file` / `read_local_file` 传入对应路径继续读取。",
+    ]
+
+    for idx, f in enumerate(attached_files, start=1):
+        fp: Path = f["path"]
+        fname = str(f.get("filename") or fp.name)
+        fmt = str(f.get("format") or fp.suffix.lstrip(".") or "file")
+        size_kb = max(0.1, float(f.get("size") or 0) / 1024.0)
+        budget = min(max_per_file, max(800, remaining))
+        header_parts = [f"附件 {idx}: `{fname}`", f"格式: {fmt}", f"大小: {size_kb:.1f} KB"]
+        if isinstance(f.get("page_count"), int):
+            header_parts.append(f"共 {f['page_count']} 页")
+        elif isinstance(f.get("slide_count"), int):
+            header_parts.append(f"共 {f['slide_count']} 页幻灯片")
+        elif isinstance(f.get("sheet_count"), int):
+            header_parts.append(f"共 {f['sheet_count']} 个工作表")
+
+        section_lines = [
+            f"--- {' | '.join(header_parts)} ---",
+            f"本地路径: `{fp}`",
+        ]
+
+        if remaining <= 0:
+            section_lines.append("（因本轮附件总字符预览上限已满，请按需调用 `read_document_file` 读取该文件。）")
+            blocks.append("\n".join(section_lines))
+            continue
+
+        try:
+            parsed = extract_uploaded_document_safe(
+                fp,
+                up_dir,
+                start_page=1,
+                end_page=12,
+                max_chars=budget,
+            )
+            body_parts: list[str] = []
+            text_content = str(parsed.get("content") or "").strip()
+            if text_content:
+                body_parts.append(text_content)
+
+            if parsed.get("format") == "docx":
+                tables = parsed.get("tables") or []
+                if tables:
+                    tbl_lines = ["[Word 表格提取]"]
+                    for ti, rows in enumerate(tables[:5], start=1):
+                        tbl_lines.append(f"表 {ti}:\n{_format_table_rows(rows, max_rows=25)}")
+                    body_parts.append("\n".join(tbl_lines))
+            elif parsed.get("format") == "xlsx":
+                sheets = parsed.get("sheets") or []
+                for sh in sheets[:4]:
+                    sh_name = sh.get("sheet") or "Sheet"
+                    rows = sh.get("rows") or []
+                    body_parts.append(f"[工作表 {sh_name}（返回 {len(rows)} 行）]\n{_format_table_rows(rows, max_rows=45)}")
+            elif parsed.get("format") in ("csv", "tsv"):
+                rows = parsed.get("rows") or []
+                total_rows = parsed.get("total_rows") or len(rows)
+                body_parts.append(f"[表格数据（共 {total_rows} 行，预览前 {len(rows)} 行）]\n{_format_table_rows(rows, max_rows=50)}")
+
+            if parsed.get("note"):
+                body_parts.append(f"备注: {parsed['note']}")
+
+            joined_body = "\n\n".join(p for p in body_parts if p).strip()
+            if len(joined_body) > budget:
+                joined_body = joined_body[:budget] + "\n...[预览已截断，完整内容请调用 read_document_file 分页或分段读取]"
+            elif parsed.get("has_more_pages"):
+                pr = parsed.get("page_range") or [1, 12]
+                tp = parsed.get("total_pages") or "?"
+                joined_body += (
+                    f"\n...[当前预览第 {pr[0]}-{pr[-1]} 页 / 共 {tp} 页，"
+                    f"可调用 read_document_file(file_path='{fp}', start_page={int(pr[-1]) + 1}, end_page={int(pr[-1]) + 15}) 继续读取后续页]"
+                )
+            elif parsed.get("truncated"):
+                joined_body += f"\n...[文本预览已截断，如需全文请调用 read_local_file(file_path='{fp}') 分段读取]"
+
+            if not joined_body:
+                joined_body = "（未能提取到可见纯文本，可能是扫描版 PDF 或空白文档；可按需检查原文件。）"
+
+            remaining -= len(joined_body)
+            section_lines.append(joined_body)
+        except Exception as exc:
+            section_lines.append(f"（自动预览解析失败：{exc}；你仍可直接调用 `read_document_file` 或 Python 检查该文件。）")
+
+        blocks.append("\n".join(section_lines))
+
+    blocks.append("[/用户随本条消息上传的文档附件]")
+    return "\n\n".join(blocks)
 
 
 def _expand_skill_prefix(message: str) -> str:
@@ -442,7 +635,12 @@ def _select_active_mcp_servers_for_app(
     connected: list[str] = []
     missing: list[str] = []
     for name in wanted:
-        if name in by_name:
+        if name == "elsevier_research":
+            if get_elsevier_provider_status().get("connected"):
+                connected.append(name)
+            else:
+                missing.append(name)
+        elif name in by_name:
             selected.append(by_name[name])
             connected.append(name)
         else:
@@ -474,6 +672,7 @@ async def run_kernel_stream_for_app(
     permission_mode: Optional[str] = None,
     enabled_mcps: Optional[list[str]] = None,
     execution_mode: Literal["standard", "plan", "goal"] = "standard",
+    target_agent: str = "auto",
     cancel_event: Optional[asyncio.Event] = None,
     injected_messages: Optional[asyncio.Queue[Any]] = None,
 ) -> AsyncIterator[StreamEvent]:
@@ -484,12 +683,14 @@ async def run_kernel_stream_for_app(
 
     norm_mcps = normalize_enabled_mcps(enabled_mcps or [])
     eff_exec_mode = normalize_execution_mode(execution_mode)
+    eff_target_agent = normalize_target_agent(target_agent)
     local_only = len(norm_mcps) == 0
     selected_mcps, connected_mcps, missing_mcps = _select_active_mcp_servers_for_app(app, norm_mcps)
 
     run_state.enabled_mcps = list(norm_mcps)
     run_state.retrieval_scope_controlled = True
     run_state.execution_mode = eff_exec_mode
+    run_state.target_agent = eff_target_agent
     if eff_exec_mode == "goal":
         run_state.max_debug_rounds = max(int(run_state.max_debug_rounds or 3), 5)
 
@@ -504,6 +705,7 @@ async def run_kernel_stream_for_app(
             mcp_servers=selected_mcps,
             local_literature_only=local_only,
             execution_mode=eff_exec_mode,
+            enabled_mcps=norm_mcps,
         )
         effective_ctx = context_window or cfg_ctx
     else:
@@ -514,6 +716,7 @@ async def run_kernel_stream_for_app(
             mcp_servers=selected_mcps,
             local_literature_only=local_only,
             execution_mode=eff_exec_mode,
+            enabled_mcps=norm_mcps,
         )
         effective_ctx = context_window or default_ctx
 
@@ -581,8 +784,8 @@ async def run_kernel_stream_for_app(
 
     expanded_msg = _expand_skill_prefix(message)
     try:
-        # 计划模式下禁止直接启动五阶段沙盒求解，先由总控只读调研并产出执行计划
-        if mode == "solve" and not image_paths and eff_exec_mode != "plan":
+        # 计划模式或用户显式指定子专员时，直接走指定专员对话流，不绕去五阶段硬编排
+        if mode == "solve" and not image_paths and eff_exec_mode != "plan" and eff_target_agent == "auto":
             engine = WorkflowEngine(team=team)
             async for ev in engine.run_streamed(
                 expanded_msg,
@@ -597,17 +800,19 @@ async def run_kernel_stream_for_app(
                 run_input: Any = list(history) + [user_item]
             else:
                 run_input = list(history) + [{"role": "user", "content": expanded_msg}] if history else expanded_msg
-            # 若上一轮已经 handoff 给专项专家（如 PaperWriter / Debugger / Illustrator），且存在对话历史，则直接由该专家无缝续接
-            specialist_map = {
-                "PaperWriter": team.paper_writer,
-                "Debugger": team.debugger,
-                "Illustrator": team.illustrator,
-            }
-            starting_agent = (
-                specialist_map.get(str(run_state.active_agent_name or ""), team.coordinator)
-                if history
-                else team.coordinator
+            starting_agent = team.resolve_starting_agent(
+                eff_target_agent,
+                active_agent_name=run_state.active_agent_name,
+                has_history=bool(history),
             )
+            if eff_target_agent != "auto":
+                yield StreamEvent(
+                    event_type="stage_change",
+                    agent_name=starting_agent.name,
+                    stage="指定专员接管",
+                    content=f"已按你的选择直接由 {starting_agent.name} 接管执行本轮任务。",
+                    metadata={"target_agent": eff_target_agent, "explicit_target_agent": True},
+                )
             # 步数与 Token/时长软硬预算统一由内核 dynopt/budget.py 按执行模式分层解析（Plan 24/12、Standard 120/30、Goal 320/40），
             # 且均支持环境变量 DYNOPT_MAX_TURNS / DYNOPT_MAX_TOKENS_BUDGET / DYNOPT_MAX_WALL_SECONDS 覆盖
             turn_budget: Optional[int] = None
@@ -648,6 +853,7 @@ async def _default_kernel_stream(
     permission_mode: Optional[str] = None,
     enabled_mcps: Optional[list[str]] = None,
     execution_mode: Literal["standard", "plan", "goal"] = "standard",
+    target_agent: str = "auto",
     cancel_event: Optional[asyncio.Event] = None,
     injected_messages: Optional[asyncio.Queue[Any]] = None,
 ) -> AsyncIterator[StreamEvent]:
@@ -667,6 +873,7 @@ async def _default_kernel_stream(
         permission_mode=permission_mode,
         enabled_mcps=enabled_mcps,
         execution_mode=execution_mode,
+        target_agent=target_agent,
         cancel_event=cancel_event,
         injected_messages=injected_messages,
     ):
@@ -688,11 +895,19 @@ async def stream_chat_turn(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="会话不存在或无权访问。")
 
     image_paths = _resolve_uploaded_image_paths(request, body.images)
+    attached_files = _resolve_uploaded_files(request, body.files)
     clean_message = body.message.strip()
-    if not clean_message and not image_paths:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="请输入消息文本或上传至少一张图片。")
-    if not clean_message and image_paths:
-        clean_message = "请阅读我上传的图片内容并进行分析。"
+    if not clean_message and not image_paths and not attached_files:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="请输入消息文本，或上传至少一张图片/一份文档。",
+        )
+    if not clean_message:
+        clean_message = _default_attachment_prompt(image_paths=image_paths, attached_files=attached_files)
+
+    serialized_files = _serialize_attached_files(attached_files)
+    files_ctx = _format_attached_files_context(request, attached_files)
+    model_message = f"{clean_message}\n\n{files_ctx}" if files_ctx else clean_message
 
     # 先确定性解析本次对话目标模型（支持 "__kernel__" 显式命中 .env，绝不静默误调其他模型）
     try:
@@ -706,7 +921,7 @@ async def stream_chat_turn(
     else:
         db.update_chat_state(chat_id, mode=body.mode)
 
-    # 无损记录用户输入（含多模态图片 URL、实际命中的底层模型与协议、选定思考强度与上下文窗口）
+    # 无损记录用户输入（含多模态图片 URL、上传文档元数据、实际命中的底层模型与协议、选定思考强度与上下文窗口）
     db.append_item(
         chat_id,
         role="user",
@@ -715,6 +930,7 @@ async def stream_chat_turn(
             "content": clean_message,
             "mode": body.mode,
             "images": [f"/api/uploads/image/{p.name}" for p in image_paths],
+            "files": serialized_files,
             "model_config_id": model_selection["config_id"],
             "resolved_model": model_selection["model"],
             "resolved_protocol": model_selection["effective_protocol"],
@@ -724,6 +940,7 @@ async def stream_chat_turn(
             "context_window_label": format_context_window(body.context_window) if body.context_window else None,
             "enabled_mcps": list(body.enabled_mcps),
             "execution_mode": body.execution_mode,
+            "target_agent": body.target_agent,
         },
     )
 
@@ -732,6 +949,7 @@ async def stream_chat_turn(
     run_state.enabled_mcps = list(body.enabled_mcps)
     run_state.retrieval_scope_controlled = True
     run_state.execution_mode = body.execution_mode
+    run_state.target_agent = body.target_agent
     if body.execution_mode == "goal":
         run_state.max_debug_rounds = max(int(run_state.max_debug_rounds or 3), 5)
     prev_history = chat.get("history", [])
@@ -916,6 +1134,7 @@ async def stream_chat_turn(
                     "permission_mode": body.permission_mode,
                     "enabled_mcps": list(body.enabled_mcps),
                     "execution_mode": body.execution_mode,
+                    "target_agent": body.target_agent,
                 },
             )
             cur_history: list[Any] = list(prev_history)
@@ -955,12 +1174,12 @@ async def stream_chat_turn(
                         await queue.put(ev)
 
                 first_iter = (
-                    custom_runner(clean_message, body.mode, run_state, cur_history, web_approval_handler)
+                    custom_runner(model_message, body.mode, run_state, cur_history, web_approval_handler)
                     if custom_runner is not None
                     else _default_kernel_stream(
                         request,
                         user["user_id"],
-                        clean_message,
+                        model_message,
                         body.mode,
                         run_state,
                         cur_history,
@@ -973,6 +1192,7 @@ async def stream_chat_turn(
                         permission_mode=body.permission_mode,
                         enabled_mcps=body.enabled_mcps,
                         execution_mode=body.execution_mode,
+                        target_agent=body.target_agent,
                         cancel_event=cancel_event,
                         injected_messages=inject_queue,
                     )
@@ -998,6 +1218,7 @@ async def stream_chat_turn(
                                 content=str(item.get("content") or ""),
                                 metadata={
                                     "images": list(item.get("images") or []),
+                                    "files": list(item.get("files") or []),
                                     "injected": True,
                                 },
                             )
@@ -1014,11 +1235,11 @@ async def stream_chat_turn(
                         )
                     )
                     followup_texts = [
-                        str(it.get("content") or "").strip()
+                        str(it.get("model_content") or it.get("content") or "").strip()
                         for it in extra_batch
-                        if str(it.get("content") or "").strip()
+                        if str(it.get("model_content") or it.get("content") or "").strip()
                     ]
-                    followup_msg = "\n\n".join(followup_texts) or "请阅读我上传的图片内容并进行分析。"
+                    followup_msg = "\n\n".join(followup_texts) or "请阅读我上传的附件内容并进行分析。"
                     followup_img_paths: list[Path] = []
                     for it in extra_batch:
                         for p in it.get("image_paths") or []:
@@ -1027,7 +1248,7 @@ async def stream_chat_turn(
 
                     # 若 custom_runner 未返回 input_list，保底把原问题及已答内容补入历史，确保新问题看到原问题语境
                     if not cur_history:
-                        cur_history = [{"role": "user", "content": clean_message}]
+                        cur_history = [{"role": "user", "content": model_message}]
                         if pending_done_ev is not None and pending_done_ev.content:
                             cur_history.append({"role": "assistant", "content": pending_done_ev.content})
 
@@ -1051,6 +1272,7 @@ async def stream_chat_turn(
                             permission_mode=body.permission_mode,
                             enabled_mcps=body.enabled_mcps,
                             execution_mode=body.execution_mode,
+                            target_agent=body.target_agent,
                             cancel_event=cancel_event,
                             injected_messages=inject_queue,
                         )
@@ -1131,6 +1353,7 @@ async def stream_chat_turn(
                             },
                         )
                     inj_imgs = ev.metadata.get("images") if isinstance(ev.metadata, dict) else []
+                    inj_files = ev.metadata.get("files") if isinstance(ev.metadata, dict) else []
                     db.append_item(
                         chat_id,
                         role="user",
@@ -1139,6 +1362,7 @@ async def stream_chat_turn(
                             "content": ev.content,
                             "mode": body.mode,
                             "images": list(inj_imgs) if isinstance(inj_imgs, list) else [],
+                            "files": list(inj_files) if isinstance(inj_files, list) else [],
                             "injected": True,
                             "model_config_id": model_selection["config_id"],
                             "resolved_model": model_selection["model"],

@@ -22,11 +22,16 @@ import {
   CornerUpLeft,
   Cpu,
   Database,
+  FileCode2,
+  FileSpreadsheet,
+  FileText,
+  FileUp,
   Folder,
   Globe,
   Info,
   Paperclip,
   Plus,
+  Presentation,
   ShieldAlert,
   SlidersHorizontal,
   Square,
@@ -62,11 +67,13 @@ import type {
   McpServerStatusItem,
   ModelCapabilities,
   ModelConfigVO,
+  PendingFile,
   PendingImage,
   PermissionMode,
   QueuedMessageItem,
   SlashCommandItem,
   TabId,
+  TargetAgentOption,
   TaskStepItem,
   UserOptionAnswer,
   UserOptionsCardData,
@@ -78,6 +85,7 @@ export interface UiChatEntry {
   roleLabel?: string;
   content?: string;
   images?: string[];
+  files?: PendingFile[];
   injected?: boolean;
   runStateSummary?: any;
   eventType?: string;
@@ -111,6 +119,10 @@ interface ChatWorkbenchProps {
   pendingImages: PendingImage[];
   onUploadImages: (files: FileList | File[]) => void;
   onRemoveImage: (idx: number) => void;
+  pendingFiles: PendingFile[];
+  uploadingFiles?: boolean;
+  onUploadFiles: (files: FileList | File[]) => void;
+  onRemoveFile: (idx: number) => void;
   allCommands: SlashCommandItem[];
   onSend: (overrideText?: string) => void;
   onCancel: () => void;
@@ -146,6 +158,8 @@ interface ChatWorkbenchProps {
   mcpStatuses: McpServerStatusItem[];
   executionMode: ExecutionMode;
   onSelectExecutionMode: (mode: ExecutionMode) => void;
+  targetAgent: TargetAgentOption;
+  onSelectTargetAgent: (agent: TargetAgentOption) => void;
   onOpenWorkspaceModal: () => void;
   onSwitchTab: (tab: TabId) => void;
   onOpenFileLink: (req: FileLinkRequest) => void;
@@ -192,6 +206,65 @@ function getEffectivePref(
   return { effort, context_window };
 }
 
+function formatFileSize(bytes?: number): string {
+  const b = Number(bytes || 0);
+  if (b < 1024) return `${b} B`;
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+  return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function getDocVisualMeta(ext?: string) {
+  const e = (ext || "").toLowerCase();
+  if (e === ".pdf") {
+    return {
+      tag: "PDF",
+      Icon: FileText,
+      badgeCls: "bg-red-500/12 text-red-600 dark:text-red-400 border-red-500/20",
+    };
+  }
+  if (e === ".docx" || e === ".doc") {
+    return {
+      tag: "WORD",
+      Icon: FileText,
+      badgeCls: "bg-sky-500/12 text-sky-600 dark:text-sky-400 border-sky-500/20",
+    };
+  }
+  if (e === ".xlsx" || e === ".csv" || e === ".tsv") {
+    return {
+      tag: e === ".xlsx" ? "XLSX" : e.slice(1).toUpperCase(),
+      Icon: FileSpreadsheet,
+      badgeCls: "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
+    };
+  }
+  if (e === ".pptx") {
+    return {
+      tag: "PPTX",
+      Icon: Presentation,
+      badgeCls: "bg-amber-500/12 text-amber-600 dark:text-amber-400 border-amber-500/20",
+    };
+  }
+  if ([".tex", ".bib", ".py", ".m", ".r", ".json", ".yaml", ".yml", ".xml", ".html"].includes(e)) {
+    return {
+      tag: e.slice(1).toUpperCase(),
+      Icon: FileCode2,
+      badgeCls: "bg-indigo-500/12 text-indigo-600 dark:text-indigo-400 border-indigo-500/20",
+    };
+  }
+  return {
+    tag: (e.replace(/^\./, "") || "FILE").toUpperCase().slice(0, 6),
+    Icon: FileText,
+    badgeCls: "bg-[var(--bg-subtle)] text-[var(--ink-secondary)] border-[var(--border)]",
+  };
+}
+
+function formatFileSubtitle(f: PendingFile): string {
+  const parts: string[] = [formatFileSize(f.size)];
+  if (typeof f.page_count === "number" && f.page_count > 0) parts.push(`${f.page_count} 页`);
+  else if (typeof f.slide_count === "number" && f.slide_count > 0) parts.push(`${f.slide_count} 幻灯片`);
+  else if (typeof f.sheet_count === "number" && f.sheet_count > 0) parts.push(`${f.sheet_count} 工作表`);
+  return parts.join(" · ");
+}
+
 type RenderBlock =
   | { type: "item"; item: UiChatEntry }
   | { type: "process_group"; id: string; items: UiChatEntry[] };
@@ -207,6 +280,10 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
   pendingImages,
   onUploadImages,
   onRemoveImage,
+  pendingFiles,
+  uploadingFiles,
+  onUploadFiles,
+  onRemoveFile,
   allCommands,
   onSend,
   onCancel,
@@ -239,6 +316,8 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
   mcpStatuses,
   executionMode,
   onSelectExecutionMode,
+  targetAgent,
+  onSelectTargetAgent,
   onOpenWorkspaceModal,
   onSwitchTab,
   onOpenFileLink,
@@ -248,15 +327,18 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const docInputRef = useRef<HTMLInputElement>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
   const contextTriggerRef = useRef<HTMLButtonElement>(null);
+  const dragDepthRef = useRef(0);
 
   const [slashIdx, setSlashIdx] = useState(0);
   const [slashDismissed, setSlashDismissed] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [contextMenuOpen, setContextMenuOpen] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
   const [hoverModelKey, setHoverModelKey] = useState(activeModelKey);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [composerHeight, setComposerHeight] = useState<number>(() => {
@@ -324,8 +406,24 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
     return map;
   }, [mcpStatuses]);
 
+  const SUBAGENT_CHOICES: ReadonlyArray<{
+    id: Exclude<TargetAgentOption, "auto">;
+    label: string;
+    zhRole: string;
+  }> = [
+    { id: "Formulator", label: "Formulator", zhRole: "理论建模" },
+    { id: "Solver", label: "Solver", zhRole: "数值求解" },
+    { id: "Debugger", label: "Debugger", zhRole: "物理排障" },
+    { id: "Analyst", label: "Analyst", zhRole: "数据分析" },
+    { id: "Illustrator", label: "Illustrator", zhRole: "学术绘图" },
+    { id: "PaperWriter", label: "PaperWriter", zhRole: "论文排版" },
+    { id: "Reviewer", label: "Reviewer", zhRole: "学术审查" },
+  ];
+
   const activeAddonsCount =
-    enabledMcps.length + (executionMode !== "standard" ? 1 : 0);
+    enabledMcps.length +
+    (executionMode !== "standard" ? 1 : 0) +
+    (targetAgent !== "auto" ? 1 : 0);
 
   // 智能贴底跟随：仅当用户停留在底部时跟随新流式输出；用户一旦向上滑即锁定阅读位置，绝不强行拉回底部
   const stickToBottomRef = useRef(true);
@@ -863,6 +961,42 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
                           ))}
                         </div>
                       )}
+                      {item.files && item.files.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {item.files.map((f, idx) => {
+                            const visual = getDocVisualMeta(f.ext);
+                            const DocIcon = visual.Icon;
+                            return (
+                              <button
+                                key={`${f.file_id || f.filename}_${idx}`}
+                                type="button"
+                                title={`点击在右侧预览「${f.filename}」`}
+                                onClick={() =>
+                                  onOpenFileLink({
+                                    target: f.abs_path || f.url,
+                                    label: f.filename,
+                                  })
+                                }
+                                className="btn-press inline-flex max-w-[240px] items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-canvas)]/90 px-2.5 py-1.5 text-left transition-colors hover:border-[var(--accent-border)] hover:bg-[var(--bg-canvas)]"
+                              >
+                                <span
+                                  className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${visual.badgeCls}`}
+                                >
+                                  <DocIcon strokeWidth={1.7} className="h-3.5 w-3.5" />
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate text-[12px] font-medium text-[var(--ink)]">
+                                    {f.filename}
+                                  </span>
+                                  <span className="block truncate font-mono-code text-[10.5px] text-[var(--ink-muted)]">
+                                    {visual.tag} · {formatFileSubtitle(f)}
+                                  </span>
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                     {userText && (
                       <div className="mt-1 flex items-center justify-end gap-1 pr-1">
@@ -1369,7 +1503,46 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
           />
 
           {/* Matte Instrument Composer */}
-          <div className="composer-shell relative rounded-2xl p-3">
+          <div
+            onDragEnter={(e) => {
+              if (!e.dataTransfer?.types?.includes("Files")) return;
+              e.preventDefault();
+              dragDepthRef.current += 1;
+              setIsDragOver(true);
+            }}
+            onDragOver={(e) => {
+              if (!e.dataTransfer?.types?.includes("Files")) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "copy";
+            }}
+            onDragLeave={(e) => {
+              if (!e.dataTransfer?.types?.includes("Files")) return;
+              e.preventDefault();
+              dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+              if (dragDepthRef.current === 0) setIsDragOver(false);
+            }}
+            onDrop={(e) => {
+              dragDepthRef.current = 0;
+              setIsDragOver(false);
+              const dropped = e.dataTransfer?.files;
+              if (!dropped || dropped.length === 0) return;
+              e.preventDefault();
+              onUploadFiles(dropped);
+            }}
+            className={`composer-shell @container/composer relative rounded-2xl p-3 transition-all ${
+              isDragOver
+                ? "ring-2 ring-[var(--accent)] ring-offset-1 ring-offset-[var(--bg-canvas)]"
+                : ""
+            }`}
+          >
+            {isDragOver && (
+              <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-[var(--accent)] bg-[var(--accent-soft)]/85 backdrop-blur-[2px]">
+                <div className="inline-flex items-center gap-2 rounded-xl border border-[var(--accent-border)] bg-[var(--bg-canvas)]/95 px-4 py-2 text-[13px] font-medium text-[var(--accent)] shadow-sm">
+                  <FileUp strokeWidth={1.8} className="h-4 w-4" />
+                  <span>松开即可上传文档或图片（PDF / Word / Excel / TeX / 截图）</span>
+                </div>
+              </div>
+            )}
             {/* Top draggable resize handle for composer height */}
             <div
               id="composerResizeHandle"
@@ -1391,8 +1564,30 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
               />
             </div>
             {resizingComposer && <div className="fixed inset-0 z-50 cursor-ns-resize" />}
-            {(executionMode !== "standard" || enabledMcps.length > 0) && (
+            {(executionMode !== "standard" || enabledMcps.length > 0 || targetAgent !== "auto") && (
               <div className="mb-2 flex flex-wrap items-center gap-1.5 px-1">
+                {targetAgent !== "auto" && (() => {
+                  const chosenId = resolveAgentIdentity(targetAgent);
+                  return (
+                    <span
+                      data-active-target-agent={targetAgent}
+                      className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 text-[12px] font-medium text-[var(--accent)]"
+                    >
+                      <AgentAvatar identity={chosenId} size={15} />
+                      <span className="min-w-0 truncate">
+                        {targetAgent} · {chosenId.zhRole}
+                      </span>
+                      <button
+                        type="button"
+                        title="恢复由 Coordinator 自动调度"
+                        onClick={() => onSelectTargetAgent("auto")}
+                        className="shrink-0 rounded p-0.5 hover:bg-[var(--accent-soft-2)]"
+                      >
+                        <X strokeWidth={1.65} className="h-3 w-3" />
+                      </button>
+                    </span>
+                  );
+                })()}
                 {executionMode === "plan" && (
                   <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 text-[12px] font-medium text-[var(--accent)]">
                     <ClipboardList strokeWidth={1.65} className="h-3.5 w-3.5" />
@@ -1416,6 +1611,34 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
                       title="退出目标模式"
                       onClick={() => onSelectExecutionMode("standard")}
                       className="rounded p-0.5 hover:bg-[var(--accent-soft-2)]"
+                    >
+                      <X strokeWidth={1.65} className="h-3 w-3" />
+                    </button>
+                  </span>
+                )}
+                {enabledMcps.includes("academic_mcp") && (
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-rail)] px-2 py-0.5 text-[12px] font-medium text-[var(--ink-secondary)]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
+                    <span>Academic MCP</span>
+                    <button
+                      type="button"
+                      title="关闭 Academic MCP 多源外部检索"
+                      onClick={() => onToggleMcp("academic_mcp")}
+                      className="rounded p-0.5 text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink)]"
+                    >
+                      <X strokeWidth={1.65} className="h-3 w-3" />
+                    </button>
+                  </span>
+                )}
+                {enabledMcps.includes("elsevier_research") && (
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-rail)] px-2 py-0.5 text-[12px] font-medium text-[var(--ink-secondary)]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
+                    <span>Elsevier</span>
+                    <button
+                      type="button"
+                      title="关闭 Elsevier ScienceDirect 外部检索"
+                      onClick={() => onToggleMcp("elsevier_research")}
+                      className="rounded p-0.5 text-[var(--ink-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink)]"
                     >
                       <X strokeWidth={1.65} className="h-3 w-3" />
                     </button>
@@ -1452,8 +1675,8 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
               </div>
             )}
 
-            {pendingImages.length > 0 && (
-              <div className="mb-2 flex flex-wrap gap-2 px-1">
+            {(pendingImages.length > 0 || pendingFiles.length > 0 || uploadingFiles) && (
+              <div className="mb-2 flex flex-wrap items-center gap-2 px-1">
                 {pendingImages.map((img, i) => (
                   <div
                     key={img.image_id}
@@ -1473,6 +1696,48 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
                     </button>
                   </div>
                 ))}
+                {pendingFiles.map((f, i) => {
+                  const visual = getDocVisualMeta(f.ext);
+                  const DocIcon = visual.Icon;
+                  return (
+                    <div
+                      key={f.file_id}
+                      data-pending-file={f.file_id}
+                      className="relative flex max-w-[236px] items-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-rail)] px-2.5 py-1.5 pr-6"
+                    >
+                      <span
+                        className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ${visual.badgeCls}`}
+                      >
+                        <DocIcon strokeWidth={1.7} className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span
+                          title={f.filename}
+                          className="block truncate text-[12px] font-medium text-[var(--ink)]"
+                        >
+                          {f.filename}
+                        </span>
+                        <span className="block truncate font-mono-code text-[10.5px] text-[var(--ink-muted)]">
+                          {visual.tag} · {formatFileSubtitle(f)}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        title="移除此附件"
+                        onClick={() => onRemoveFile(i)}
+                        className="absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full text-[var(--ink-muted)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+                      >
+                        <X strokeWidth={1.85} className="h-3 w-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+                {uploadingFiles && (
+                  <div className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1.5 text-[12px] text-[var(--accent)]">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--accent)]" />
+                    <span>正在解析上传文档...</span>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1484,6 +1749,19 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
               className="hidden"
               onChange={(e) => {
                 if (e.target.files?.length) onUploadImages(e.target.files);
+                e.target.value = "";
+              }}
+            />
+
+            <input
+              ref={docInputRef}
+              id="composerDocFileInput"
+              type="file"
+              accept=".pdf,.docx,.xlsx,.csv,.tsv,.pptx,.md,.markdown,.tex,.bib,.txt,.json,.yaml,.yml,.py,.m,.r,.log,.xml,.html,.htm,.toml,.ini,.cfg,.cls,.sty"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files?.length) onUploadFiles(e.target.files);
                 e.target.value = "";
               }}
             />
@@ -1525,16 +1803,19 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
               onPaste={(e) => {
                 const items = e.clipboardData?.items;
                 if (!items) return;
-                const files: File[] = [];
+                const pastedImgs: File[] = [];
+                const pastedDocs: File[] = [];
                 for (const it of Array.from(items)) {
-                  if (it.type.startsWith("image/")) {
-                    const f = it.getAsFile();
-                    if (f) files.push(f);
-                  }
+                  if (it.kind !== "file") continue;
+                  const f = it.getAsFile();
+                  if (!f) continue;
+                  if (it.type.startsWith("image/")) pastedImgs.push(f);
+                  else pastedDocs.push(f);
                 }
-                if (files.length) {
+                if (pastedImgs.length || pastedDocs.length) {
                   e.preventDefault();
-                  onUploadImages(files);
+                  if (pastedImgs.length) onUploadImages(pastedImgs);
+                  if (pastedDocs.length) onUploadFiles(pastedDocs);
                 }
               }}
               placeholder={
@@ -1546,15 +1827,15 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
                       ? "目标模式：持续迭代直至通过确定性校验"
                       : runMode === "solve"
                         ? "输入五阶段求解问题，或键入 /solve"
-                        : "输入科研任务，键入 / 调用命令与技能，或粘贴公式截图"
+                        : "输入科研任务，键入 / 调用命令与技能，或拖入 PDF/Word 与粘贴截图"
               }
               style={{ height: `${composerHeight}px` }}
               className="quiet-scroll w-full resize-none border-none bg-transparent px-2 py-1 text-[14px] text-[var(--ink)] outline-none placeholder:text-[var(--ink-muted)]"
             />
 
-            <div className="mt-2 flex items-center justify-between gap-2 border-t border-[var(--border)] pt-2">
-              <div className="flex min-w-0 items-center gap-1">
-                <div className="relative">
+            <div className="mt-2 flex items-center justify-between gap-1.5 border-t border-[var(--border)] pt-2 @min-[480px]/composer:gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-1">
+                <div className="relative shrink-0">
                   <button
                     ref={contextTriggerRef}
                     id="composerAddContextTrigger"
@@ -1592,13 +1873,31 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
                         animate={IOS_POPOVER_ANIMATE}
                         exit={IOS_POPOVER_EXIT}
                         transition={IOS_SPRING_SNAPPY}
-                        className="surface-popover absolute bottom-full left-0 z-40 mb-2 w-[296px] origin-bottom-left overflow-hidden rounded-2xl p-2"
+                        className="surface-popover quiet-scroll absolute bottom-full left-0 z-40 mb-2 max-h-[76vh] w-[min(320px,calc(100vw-24px))] origin-bottom-left overflow-y-auto rounded-2xl p-2"
                       >
                         {/* Section 1: Context Actions */}
                         <div className="px-2.5 pb-1 pt-1 text-[12px] font-medium text-[var(--ink-muted)]">
                           上下文
                         </div>
                         <div className="space-y-0.5">
+                          <button
+                            id="btnUploadDocFile"
+                            type="button"
+                            onClick={() => {
+                              setContextMenuOpen(false);
+                              docInputRef.current?.click();
+                            }}
+                            className="btn-press flex h-9 w-full items-center justify-between rounded-lg px-2.5 text-left text-[13px] text-[var(--ink)] hover:bg-[var(--bg-hover)]"
+                          >
+                            <span className="inline-flex items-center gap-2">
+                              <FileUp strokeWidth={1.65} className="h-4 w-4 text-[var(--ink-muted)]" />
+                              <span>上传文档或文件</span>
+                            </span>
+                            <span className="font-mono-code text-[11px] text-[var(--ink-muted)]">
+                              PDF / Word / 表格
+                            </span>
+                          </button>
+
                           <button
                             type="button"
                             onClick={() => {
@@ -1650,7 +1949,7 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
                         {/* Section 2: External Retrieval MCPs */}
                         <div className="my-2 border-t border-[var(--border)]" />
                         <div className="flex items-center justify-between px-2.5 pb-1 text-[12px] font-medium text-[var(--ink-muted)]">
-                          <span>外部科研检索 (MCP)</span>
+                          <span>外部科研检索 (API / MCP)</span>
                           <span className="text-[11px] font-normal text-[var(--ink-muted)]">
                             未选仅查本地库
                           </span>
@@ -1658,6 +1957,18 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
                         <div className="space-y-0.5">
                           {(
                             [
+                              {
+                                id: "academic_mcp",
+                                label: "Academic MCP",
+                                desc: "18 学术库聚合检索与下载（CrossRef/Semantic/IEEE/Springer 等）",
+                                Icon: BookOpen,
+                              },
+                              {
+                                id: "elsevier_research",
+                                label: "Elsevier ScienceDirect",
+                                desc: "校园网官方检索与全文 XML 入库",
+                                Icon: Globe,
+                              },
                               {
                                 id: "arxiv_research",
                                 label: "arXiv MCP",
@@ -1820,13 +2131,114 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
                           </button>
                         </div>
 
+                        {/* Section 4: Specialist Sub-Agent Selector */}
+                        <div className="my-2 border-t border-[var(--border)]" />
+                        <div className="flex items-center justify-between px-2.5 pb-1 text-[12px] font-medium text-[var(--ink-muted)]">
+                          <span>执行专员</span>
+                          {targetAgent !== "auto" ? (
+                            <button
+                              type="button"
+                              onClick={() => onSelectTargetAgent("auto")}
+                              className="text-[11px] font-normal text-[var(--accent)] hover:underline"
+                            >
+                              恢复自动调度
+                            </button>
+                          ) : (
+                            <span className="text-[11px] font-normal text-[var(--ink-muted)]">
+                              默认总控自动分配
+                            </span>
+                          )}
+                        </div>
+                        <div className="space-y-1">
+                          <button
+                            type="button"
+                            data-target-agent="auto"
+                            onClick={() => onSelectTargetAgent("auto")}
+                            className={`btn-press flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left transition-colors ${
+                              targetAgent === "auto"
+                                ? "bg-[var(--accent-soft)] text-[var(--accent)]"
+                                : "text-[var(--ink)] hover:bg-[var(--bg-hover)]"
+                            }`}
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
+                              <AgentAvatar identity={resolveAgentIdentity("Coordinator")} size={18} />
+                              <span className="min-w-0">
+                                <span className="block truncate text-[12.5px] font-medium leading-tight">
+                                  自动调度（Coordinator 判断）
+                                </span>
+                              </span>
+                            </span>
+                            <span
+                              className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                                targetAgent === "auto"
+                                  ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                                  : "border-[var(--border-strong)] bg-[var(--bg-canvas)]"
+                              }`}
+                            >
+                              {targetAgent === "auto" && <Check strokeWidth={2} className="h-3 w-3" />}
+                            </span>
+                          </button>
+
+                          <div className="grid grid-cols-2 gap-1 pt-0.5">
+                            {SUBAGENT_CHOICES.map(({ id, label, zhRole }) => {
+                              const selected = targetAgent === id;
+                              const ident = resolveAgentIdentity(id);
+                              return (
+                                <button
+                                  key={id}
+                                  type="button"
+                                  data-target-agent={id}
+                                  onClick={() => onSelectTargetAgent(selected ? "auto" : id)}
+                                  className={`btn-press flex items-center justify-between gap-1.5 rounded-lg border px-2 py-1.5 text-left transition-colors ${
+                                    selected
+                                      ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                                      : "border-transparent bg-[var(--bg-rail)]/60 text-[var(--ink)] hover:border-[var(--border)] hover:bg-[var(--bg-hover)]"
+                                  }`}
+                                >
+                                  <span className="flex min-w-0 items-center gap-1.5">
+                                    <AgentAvatar identity={ident} size={18} />
+                                    <span className="min-w-0">
+                                      <span className="block truncate text-[12px] font-medium leading-tight">
+                                        {label}
+                                      </span>
+                                      <span className="block truncate text-[10.5px] text-[var(--ink-muted)]">
+                                        {zhRole}
+                                      </span>
+                                    </span>
+                                  </span>
+                                  {selected && (
+                                    <Check strokeWidth={2.2} className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
                         {/* Footer Scope Summary */}
                         <div className="mt-2 rounded-lg bg-[var(--bg-rail)] px-2.5 py-1.5 text-[11px] text-[var(--ink-muted)]">
-                          {enabledMcps.length === 0
-                            ? "当前检索策略：仅检索本地科研文献库"
-                            : `当前检索策略：本地库 + ${enabledMcps
-                                .map((m) => (m === "arxiv_research" ? "arXiv" : m === "lacuna_research" ? "Lacuna" : m))
-                                .join(" + ")}`}
+                          <div>
+                            {targetAgent === "auto"
+                              ? "当前调度：Coordinator 自动分配"
+                              : `当前调度：用户指定 ${targetAgent} 直接接管`}
+                          </div>
+                          <div className="mt-0.5">
+                            {enabledMcps.length === 0
+                              ? "当前检索策略：仅检索本地科研文献库"
+                              : `当前检索策略：本地库 + ${enabledMcps
+                                  .map((m) =>
+                                    m === "academic_mcp"
+                                      ? "Academic MCP"
+                                      : m === "elsevier_research"
+                                        ? "Elsevier"
+                                        : m === "arxiv_research"
+                                          ? "arXiv"
+                                          : m === "lacuna_research"
+                                            ? "Lacuna"
+                                            : m
+                                  )
+                                  .join(" + ")}`}
+                          </div>
                         </div>
                       </motion.div>
                     )}
@@ -1838,7 +2250,10 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
                     ref={triggerRef}
                     id="composerModelTrigger"
                     type="button"
-                    title={`实际调用模型：${activeEntry.model}（${
+                    title={`实际调用模型：${activeEntry.model} · ${formatEffortShort(
+                      activePref.effort,
+                      activeEntry.capabilities
+                    )} · ${formatCtxKM(activePref.context_window)}（${
                       activeEntry.isKernel ? ".env 内核底座" : activeEntry.protocol || "chat_completions"
                     }）`}
                     onClick={() => {
@@ -1846,36 +2261,34 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
                       setHoverModelKey(activeEntry.key);
                       setPickerOpen((o) => !o);
                     }}
-                    className={`btn-press inline-flex h-8 max-w-[420px] items-center gap-1.5 rounded-lg px-2.5 text-[13px] ${
+                    className={`btn-press inline-flex h-8 min-w-0 max-w-full items-center gap-1 overflow-hidden whitespace-nowrap rounded-lg px-2 text-[13px] @min-[480px]/composer:gap-1.5 @min-[480px]/composer:px-2.5 @min-[560px]/composer:max-w-[420px] ${
                       pickerOpen
                         ? "bg-[var(--accent-soft)] text-[var(--accent)] ring-1 ring-[var(--accent-border)]"
                         : "text-[var(--ink)] hover:bg-[var(--bg-hover)]"
                     }`}
                   >
                     <Cpu strokeWidth={1.65} className="h-4 w-4 shrink-0 text-[var(--ink-muted)]" />
-                    <span className="truncate font-medium">{activeEntry.displayName}</span>
+                    <span className="min-w-0 truncate font-medium">{activeEntry.displayName}</span>
                     {!activeEntry.isKernel &&
                       activeEntry.displayName.trim().toLowerCase() !==
                         activeEntry.model.trim().toLowerCase() &&
                       !activeEntry.displayName
                         .toLowerCase()
                         .includes(activeEntry.model.trim().toLowerCase()) && (
-                        <span className="shrink-0 rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono-code text-[11px] text-[var(--ink-muted)]">
+                        <span className="hidden shrink-0 rounded bg-[var(--bg-subtle)] px-1.5 py-0.5 font-mono-code text-[11px] text-[var(--ink-muted)] @min-[620px]/composer:inline-block">
                           {activeEntry.model}
                         </span>
                       )}
-                    <span className="shrink-0 text-[12px] text-[var(--ink-muted)]">
-                      {formatEffortShort(activePref.effort, activeEntry.capabilities)}
-                    </span>
-                    <span className="text-[var(--ink-muted)]">·</span>
-                    <span className="shrink-0 font-mono-code text-[12px] text-[var(--ink-muted)]">
-                      {formatCtxKM(activePref.context_window)}
+                    <span className="hidden shrink-0 items-center gap-1 text-[12px] text-[var(--ink-muted)] @min-[520px]/composer:inline-flex">
+                      <span>{formatEffortShort(activePref.effort, activeEntry.capabilities)}</span>
+                      <span>·</span>
+                      <span className="font-mono-code">{formatCtxKM(activePref.context_window)}</span>
                     </span>
                     <ChevronDown strokeWidth={1.65} className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
                   </button>
                 )}
 
-                <span className="mx-1 h-4 w-[1px] shrink-0 bg-[var(--border)]" />
+                <span className="mx-0.5 hidden h-4 w-[1px] shrink-0 bg-[var(--border)] @min-[440px]/composer:inline-block @min-[480px]/composer:mx-1" />
 
                 <LocalPermissionsPicker
                   effectiveMode={effectivePermissionMode}
@@ -1898,34 +2311,35 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
                   <button
                     id="btnSendAfter"
                     type="button"
-                    disabled={!promptText.trim() && pendingImages.length === 0}
+                    disabled={!promptText.trim() && pendingImages.length === 0 && pendingFiles.length === 0}
                     title="加入待本轮后发送队列，可随时立即插入、编辑或取消"
                     onClick={onQueueMessage}
-                    className="btn-press inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 text-[12px] font-medium text-[var(--accent)] hover:bg-[var(--accent-soft-2)] disabled:opacity-40"
+                    className="btn-press inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 text-[12px] font-medium text-[var(--accent)] hover:bg-[var(--accent-soft-2)] disabled:opacity-40 @min-[460px]/composer:px-3"
                   >
-                    <Clock strokeWidth={1.65} className="h-3.5 w-3.5" />
-                    <span>待后发送</span>
+                    <Clock strokeWidth={1.65} className="h-3.5 w-3.5 shrink-0" />
+                    <span className="hidden @min-[460px]/composer:inline">待后发送</span>
                   </button>
                   <button
                     id="btnCancelRun"
                     type="button"
                     title="停止当前执行过程"
                     onClick={onCancel}
-                    className="btn-press inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-3 text-[12px] font-medium text-[var(--danger)] hover:bg-[var(--danger)]/15"
+                    className="btn-press inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--danger)]/35 bg-[var(--danger-soft)] px-2 text-[12px] font-medium text-[var(--danger)] hover:bg-[var(--danger)]/15 @min-[400px]/composer:px-3"
                   >
-                    <Square strokeWidth={1.65} className="h-3 w-3 fill-current" />
-                    <span>停止</span>
+                    <Square strokeWidth={1.65} className="h-3 w-3 shrink-0 fill-current" />
+                    <span className="hidden @min-[400px]/composer:inline">停止</span>
                   </button>
                 </div>
               ) : (
                 <button
                   type="button"
-                  disabled={!promptText.trim() && pendingImages.length === 0}
+                  title="发送消息 (Enter)"
+                  disabled={!promptText.trim() && pendingImages.length === 0 && pendingFiles.length === 0}
                   onClick={() => onSend()}
-                  className="btn-primary inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-[13px] font-medium disabled:opacity-40"
+                  className="btn-primary inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 text-[13px] font-medium disabled:opacity-40 @min-[380px]/composer:px-3.5"
                 >
-                  <span>发送</span>
-                  <ArrowUp strokeWidth={1.75} className="h-3.5 w-3.5" />
+                  <span className="hidden @min-[380px]/composer:inline">发送</span>
+                  <ArrowUp strokeWidth={1.75} className="h-3.5 w-3.5 shrink-0" />
                 </button>
               )}
             </div>

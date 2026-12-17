@@ -169,7 +169,7 @@ export const LocalPermissionsPicker: React.FC<LocalPermissionsPickerProps> = ({
   return (
     <div
       ref={wrapRef}
-      className={variant === "rail" ? "relative flex w-full" : "relative inline-flex"}
+      className={variant === "rail" ? "relative flex w-full" : "relative inline-flex shrink-0"}
     >
       {variant === "rail" ? (
         <button
@@ -205,7 +205,7 @@ export const LocalPermissionsPicker: React.FC<LocalPermissionsPickerProps> = ({
           type="button"
           title={`项目本地权限：${current.zhTooltip}`}
           onClick={() => setOpen((o) => !o)}
-          className={`btn-press inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12px] ${
+          className={`btn-press inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-[12px] @min-[480px]/composer:gap-1.5 @min-[480px]/composer:px-2.5 ${
             open
               ? "bg-[var(--accent-soft)] text-[var(--accent)] ring-1 ring-[var(--accent-border)]"
               : isTurbo
@@ -214,7 +214,7 @@ export const LocalPermissionsPicker: React.FC<LocalPermissionsPickerProps> = ({
           }`}
         >
           <CurrentIcon className={`h-3.5 w-3.5 shrink-0 ${iconColorClass}`} />
-          <span className="font-medium">{current.label}</span>
+          <span className="hidden font-medium @min-[480px]/composer:inline">{current.label}</span>
           <ChevronDown strokeWidth={1.65} className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
         </button>
       )}
@@ -228,7 +228,7 @@ export const LocalPermissionsPicker: React.FC<LocalPermissionsPickerProps> = ({
             animate={IOS_POPOVER_ANIMATE}
             exit={IOS_POPOVER_EXIT}
             transition={IOS_SPRING_SNAPPY}
-            className={`surface-popover absolute z-50 w-[336px] overflow-hidden rounded-2xl ${posClass}`}
+            className={`surface-popover absolute z-50 w-[min(336px,calc(100vw-24px))] overflow-hidden rounded-2xl ${posClass}`}
           >
           <div className="flex items-center justify-between px-3 pb-1.5 pt-3">
             <span className="text-[12px] font-medium text-[var(--ink-muted)]">

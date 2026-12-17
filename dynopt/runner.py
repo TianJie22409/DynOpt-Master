@@ -123,6 +123,8 @@ _TOOL_STEP_LABELS: dict[str, str] = {
     "search_academic_papers": "联网检索近期与目标期刊学术论文",
     "audit_citation_portfolio": "核验引文数量、BibTeX 与目标期刊配额",
     "download_and_ingest_arxiv": "下载 arXiv 论文并入库 RAG",
+    "search_elsevier_literature": "检索 Elsevier ScienceDirect 论文库",
+    "fetch_and_ingest_elsevier_article": "拉取 Elsevier 全文 XML 并入库 RAG",
     "run_python_analysis": "执行轻量 Python 科学计算与分析",
     "read_document_file": "解析本地 PDF/Word/Excel 文档",
     "read_local_file": "跨目录读取本机本地文件",
@@ -219,6 +221,7 @@ _SEARCH_TOOL_NAMES: frozenset[str] = frozenset(
         "list_indexed_literature",
         "web_search",
         "search_academic_papers",
+        "search_elsevier_literature",
     }
 )
 _EXPLORATION_READONLY_TOOLS: frozenset[str] = _SEARCH_TOOL_NAMES | frozenset(
@@ -858,6 +861,14 @@ def _extract_injected_display(raw_item: Any) -> tuple[str, list[str]]:
     return str(raw_item or "").strip(), []
 
 
+def _extract_injected_files(raw_item: Any) -> list[dict[str, Any]]:
+    if isinstance(raw_item, dict):
+        raw_files = raw_item.get("files")
+        if isinstance(raw_files, list):
+            return [dict(f) for f in raw_files if isinstance(f, dict)]
+    return []
+
+
 def _build_coexecution_input_items(
     batch: list[Any],
     *,
@@ -1367,7 +1378,11 @@ async def stream_agent_turn(
                             agent_name="User",
                             stage="顺带追加",
                             content=disp_text,
-                            metadata={"images": disp_imgs, "injected": True},
+                            metadata={
+                                "images": disp_imgs,
+                                "files": _extract_injected_files(rec["raw"]),
+                                "injected": True,
+                            },
                         )
                         yield StreamEvent(
                             event_type="stage_change",
@@ -2076,7 +2091,11 @@ async def stream_agent_turn(
                                 agent_name="User",
                                 stage="顺带追加",
                                 content=disp_text,
-                                metadata={"images": disp_imgs, "injected": True},
+                                metadata={
+                                    "images": disp_imgs,
+                                    "files": _extract_injected_files(rec["raw"]),
+                                    "injected": True,
+                                },
                             )
                     base_hist = (
                         _strip_trailing_orphan_reasoning(final_input_list)
@@ -2483,7 +2502,11 @@ async def stream_agent_turn(
                             agent_name="User",
                             stage="顺带追加",
                             content=disp_text,
-                            metadata={"images": disp_imgs, "injected": True},
+                            metadata={
+                                "images": disp_imgs,
+                                "files": _extract_injected_files(rec["raw"]),
+                                "injected": True,
+                            },
                         )
                 seg_hist = list(seg_hist) + _build_coexecution_input_items(
                     [rec["raw"] for rec in seg_batch],

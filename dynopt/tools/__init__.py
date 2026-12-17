@@ -58,6 +58,15 @@ from dynopt.tools.diagram import (
     run_diagram_script,
 )
 from dynopt.tools.document import extract_document_content, read_document_file
+from dynopt.tools.elsevier import (
+    ELSEVIER_API_BASE,
+    fetch_and_ingest_elsevier_article_sync,
+    get_elsevier_provider_status,
+    make_fetch_elsevier_article_tool,
+    parse_elsevier_article_xml,
+    search_elsevier_literature,
+    search_elsevier_papers_sync,
+)
 from dynopt.tools.local_files import (
     get_local_read_policy,
     list_local_directory,
@@ -133,6 +142,20 @@ from dynopt.tools.paper import (
     select_writing_norm,
     set_default_writing_norms_dir,
     write_tex_section,
+)
+from dynopt.tools.review import (
+    BANNED_AI_TONE_PHRASES,
+    REVIEW_RULE_CATALOG,
+    audit_manuscript_review_checks,
+    get_review_rules_root,
+    list_review_rules,
+    list_review_rules_catalog,
+    load_review_rule,
+    load_review_rule_content,
+    render_reviewer_rules_l1_block,
+    run_manuscript_review_checks,
+    save_review_report,
+    write_isolated_review_report,
 )
 from dynopt.tools.symbolic import (
     SymbolicVerificationResult,
@@ -235,6 +258,13 @@ __all__ = [
     "verify_citation_metadata",
     "download_and_ingest_arxiv",
     "download_and_ingest_arxiv_paper",
+    "ELSEVIER_API_BASE",
+    "search_elsevier_literature",
+    "search_elsevier_papers_sync",
+    "make_fetch_elsevier_article_tool",
+    "fetch_and_ingest_elsevier_article_sync",
+    "parse_elsevier_article_xml",
+    "get_elsevier_provider_status",
     "run_python_analysis",
     "execute_python_analysis",
     "ActiveJobContext",
@@ -287,4 +317,16 @@ __all__ = [
     "get_user_options_handler",
     "normalize_user_options_payload",
     "format_options_as_plain_text",
+    "BANNED_AI_TONE_PHRASES",
+    "REVIEW_RULE_CATALOG",
+    "get_review_rules_root",
+    "render_reviewer_rules_l1_block",
+    "list_review_rules_catalog",
+    "load_review_rule_content",
+    "run_manuscript_review_checks",
+    "write_isolated_review_report",
+    "list_review_rules",
+    "load_review_rule",
+    "audit_manuscript_review_checks",
+    "save_review_report",
 ]

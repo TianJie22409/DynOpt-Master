@@ -136,6 +136,16 @@ class Settings(BaseSettings):
         description="共享 .env 中的硅基流动 API Key 回退项",
     )
 
+    # ---------- 出版商官方文献 API（校园网订阅合法检索与全文 XML 入库） ----------
+    elsevier_api_key: SecretStr | None = Field(
+        default=None,
+        description="Elsevier ScienceDirect / Scopus 官方 API Key（https://dev.elsevier.com/）",
+    )
+    elsevier_insttoken: SecretStr | None = Field(
+        default=None,
+        description="可选：Elsevier 机构令牌（X-ELS-Insttoken，校园网 IP 外访问时使用）",
+    )
+
     # ---------- 本机科研算力与外部工具链路径 ----------
     science_python: Path = Field(
         default_factory=lambda: Path(sys.executable),
@@ -187,6 +197,8 @@ class Settings(BaseSettings):
         "embedding_api_key",
         "siliconflow_base_url",
         "siliconflow_api_key",
+        "elsevier_api_key",
+        "elsevier_insttoken",
         mode="before",
     )
     @classmethod
@@ -237,6 +249,14 @@ class Settings(BaseSettings):
     def resolved_llm_base_url(self) -> str:
         """主对话接口地址：LLM_BASE_URL > MINIMAX_BASE_URL > 默认 MiniMax 官方地址。"""
         return self.llm_base_url or self.minimax_base_url or DEFAULT_MINIMAX_BASE_URL
+
+    @property
+    def resolved_elsevier_api_key(self) -> str | None:
+        return self.elsevier_api_key.get_secret_value() if self.elsevier_api_key is not None else None
+
+    @property
+    def resolved_elsevier_insttoken(self) -> str | None:
+        return self.elsevier_insttoken.get_secret_value() if self.elsevier_insttoken is not None else None
 
     @property
     def resolved_llm_api_key(self) -> str | None:

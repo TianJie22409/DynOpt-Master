@@ -9,6 +9,7 @@ export type AgentIdentityId =
   | "analyst"
   | "illustrator"
   | "paper_writer"
+  | "reviewer"
   | "verifier";
 
 export interface AgentIdentity {
@@ -29,7 +30,7 @@ export const PROJECT_IDENTITY: AgentIdentity = {
   zhRole: "科研工作台",
   shortTag: "科研工作台",
   description: "最优控制 · 微分博弈 · PDE · BSDE · MFG · PIOL 端到端闭环",
-  logo: "/static/logos/dynopt-master.webp?v=2",
+  logo: "/static/logos/dynopt-master.webp?v=3",
   accent: "#0066CC",
   accentSoft: "rgba(0, 102, 204, 0.10)",
   accentBorder: "rgba(0, 102, 204, 0.28)",
@@ -113,6 +114,17 @@ export const AGENT_IDENTITIES: Record<Exclude<AgentIdentityId, "project">, Agent
     accentSoft: "rgba(0, 102, 204, 0.10)",
     accentBorder: "rgba(0, 102, 204, 0.28)",
   },
+  reviewer: {
+    id: "reviewer",
+    name: "Reviewer",
+    zhRole: "学术审查与同行评议",
+    shortTag: "学术审查",
+    description: "双模式独立审稿：自稿投稿前五方联查排雷与期刊/会议正式 Referee Report（只出报告）",
+    logo: "/static/logos/agent-reviewer.webp?v=2",
+    accent: "#0066CC",
+    accentSoft: "rgba(0, 102, 204, 0.10)",
+    accentBorder: "rgba(0, 102, 204, 0.28)",
+  },
   verifier: {
     id: "verifier",
     name: "DeterministicVerifier",
@@ -135,6 +147,7 @@ export const AGENT_SQUAD_LIST: AgentIdentity[] = [
   AGENT_IDENTITIES.analyst,
   AGENT_IDENTITIES.illustrator,
   AGENT_IDENTITIES.paper_writer,
+  AGENT_IDENTITIES.reviewer,
 ];
 
 function matchExplicitSpecialist(raw: string): AgentIdentity | null {
@@ -147,6 +160,9 @@ function matchExplicitSpecialist(raw: string): AgentIdentity | null {
   if (s.includes("illustrator")) return AGENT_IDENTITIES.illustrator;
   if (s.includes("paperwriter") || s.includes("paper_writer") || s.includes("paper writer")) {
     return AGENT_IDENTITIES.paper_writer;
+  }
+  if (s.includes("reviewer") || s.includes("referee") || s.includes("审查")) {
+    return AGENT_IDENTITIES.reviewer;
   }
   if (s.includes("verifier") || s.includes("guardrail") || s.includes("hardgate")) {
     return AGENT_IDENTITIES.verifier;
@@ -198,6 +214,15 @@ function inferFromToolOrStage(hint: string): AgentIdentity | null {
     s.includes("diagram_script")
   ) {
     return AGENT_IDENTITIES.illustrator;
+  }
+  if (
+    s.includes("transfer_to_reviewer") ||
+    s.includes("list_review_rules") ||
+    s.includes("load_review_rule") ||
+    s.includes("audit_manuscript_review_checks") ||
+    s.includes("save_review_report")
+  ) {
+    return AGENT_IDENTITIES.reviewer;
   }
   if (
     s.includes("transfer_to_paper_writer") ||

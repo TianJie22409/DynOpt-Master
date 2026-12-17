@@ -426,11 +426,11 @@ export const RightWorkspaceRail: React.FC<RightWorkspaceRailProps> = ({
     const onMove = (e: MouseEvent) => {
       const delta = dragStartRef.current.x - e.clientX;
       if (dragStartRef.current.mode === "preview") {
-        const maxAllowed = Math.max(360, Math.min(920, window.innerWidth - 340));
+        const maxAllowed = Math.max(340, Math.min(920, window.innerWidth - 420));
         const next = Math.max(340, Math.min(maxAllowed, Math.round(dragStartRef.current.w + delta)));
         setPreviewWidth(next);
       } else {
-        const maxAllowed = Math.max(260, Math.min(560, Math.floor(window.innerWidth * 0.45)));
+        const maxAllowed = Math.max(240, Math.min(560, Math.min(Math.floor(window.innerWidth * 0.42), window.innerWidth - 420)));
         const next = Math.max(220, Math.min(maxAllowed, Math.round(dragStartRef.current.w + delta)));
         setTreeWidth(next);
       }
@@ -806,7 +806,10 @@ export const RightWorkspaceRail: React.FC<RightWorkspaceRailProps> = ({
     }
   };
 
-  const widthStyle = mode === "preview" ? { width: `${previewWidth}px` } : { width: `${treeWidth}px` };
+  const widthStyle =
+    mode === "preview"
+      ? { width: `min(${previewWidth}px, 46vw)` }
+      : { width: `min(${treeWidth}px, 34vw)` };
 
   const renderContextMenu = () => {
     if (!ctxMenu) return null;
@@ -1329,31 +1332,31 @@ export const RightWorkspaceRail: React.FC<RightWorkspaceRailProps> = ({
 
       {/* Aligned 48px Mode Switcher Header */}
       <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] px-3">
-        <div className="inline-flex h-8 items-center rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] p-0.5 text-[12px]">
+        <div className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-lg border border-[var(--border)] bg-[var(--bg-subtle)] p-0.5 text-[12px]">
           <button
             id="btnRightTabTree"
             type="button"
             onClick={() => onModeChange("tree")}
-            className={`inline-flex items-center gap-1 rounded-[6px] px-2 py-1 font-medium transition-colors ${
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[6px] px-2 py-1 font-medium transition-colors ${
               mode === "tree"
                 ? "bg-[var(--bg-canvas)] text-[var(--ink)] shadow-xs ring-1 ring-[var(--border)]"
                 : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
             }`}
           >
-            <FolderTree strokeWidth={1.65} className="h-3.5 w-3.5" />
+            <FolderTree strokeWidth={1.65} className="h-3.5 w-3.5 shrink-0" />
             <span>工作区</span>
           </button>
           <button
             id="btnRightTabPreview"
             type="button"
             onClick={() => onModeChange("preview")}
-            className={`inline-flex items-center gap-1 rounded-[6px] px-2 py-1 font-medium transition-colors ${
+            className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[6px] px-2 py-1 font-medium transition-colors ${
               mode === "preview"
                 ? "bg-[var(--bg-canvas)] text-[var(--ink)] shadow-xs ring-1 ring-[var(--border)]"
                 : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
             }`}
           >
-            <Eye strokeWidth={1.65} className="h-3.5 w-3.5" />
+            <Eye strokeWidth={1.65} className="h-3.5 w-3.5 shrink-0" />
             <span>文档预览</span>
             {previewTabs.length > 0 && (
               <span className="font-mono-code text-[11px] text-[var(--accent)]">
@@ -1363,7 +1366,7 @@ export const RightWorkspaceRail: React.FC<RightWorkspaceRailProps> = ({
           </button>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           {mode === "tree" && (
             <button
               type="button"

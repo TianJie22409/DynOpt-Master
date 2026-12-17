@@ -247,14 +247,33 @@ def _profile(
 
 
 def get_model_capabilities(model: str, provider: str = "", base_url: str = "") -> dict[str, Any]:
-    """根据模型 ID、厂商名与端点 URL 匹配官方能力画像（思考强度档位 + K/M 上下文上限 + 协议支持）。"""
+    """根据模型 ID、厂商名与端点 URL 匹配官方能力画像（模型名优先于托管端点，确保跨网关托管模型如 MiniMax 中的 deepseek-flash 对齐官方画像）。"""
     m = (model or "").strip().lower()
     leaf = m.rsplit("/", 1)[-1]
     p = (provider or "").strip().lower()
     u = (base_url or "").strip().lower()
 
+    # 模型名显式声明家族优先级高于托管平台/URL（例如 MiniMax 网关托管 deepseek-flash 时应按 DeepSeek 画像而非 MiniMax 画像）
+    explicit_family: Optional[str] = None
+    if "minimax" in m or "abab" in m:
+        explicit_family = "minimax"
+    elif "deepseek" in m:
+        explicit_family = "deepseek"
+    elif "gemini" in m:
+        explicit_family = "gemini"
+    elif "claude" in m:
+        explicit_family = "claude"
+    elif "glm" in m:
+        explicit_family = "glm"
+    elif "doubao" in m:
+        explicit_family = "doubao"
+    elif "qwen3" in m:
+        explicit_family = "qwen3"
+    elif any(leaf.startswith(pfx) for pfx in ("gpt-", "o1", "o3", "o4")):
+        explicit_family = "openai"
+
     # 1. MiniMax 系列
-    if "minimax" in m or "minimax" in p or "minimax" in u:
+    if explicit_family == "minimax" or (explicit_family is None and ("minimax" in p or "minimax" in u)):
         if any(tag in m for tag in ("m2.5", "m2.7", "m2-", "abab")):
             return _profile(
                 profile_id="minimax_m2",
@@ -288,7 +307,9 @@ def get_model_capabilities(model: str, provider: str = "", base_url: str = "") -
         )
 
     # 2. Google Gemini 系列
-    if "gemini" in m or "gemini" in p or "generativelanguage.googleapis.com" in u:
+    if explicit_family == "gemini" or (
+        explicit_family is None and ("gemini" in p or "generativelanguage.googleapis.com" in u)
+    ):
         if "gemini-2.5" in m or "gemini-2-" in m:
             return _profile(
                 profile_id="gemini_2_5",
@@ -335,7 +356,7 @@ def get_model_capabilities(model: str, provider: str = "", base_url: str = "") -
         )
 
     # 3. Anthropic Claude 系列
-    if "claude" in m or "anthropic" in p or "anthropic" in u:
+    if explicit_family == "claude" or (explicit_family is None and ("anthropic" in p or "anthropic" in u)):
         default_eff = "medium" if ("opus-5" in m or "haiku-5" in m or "5.5" in m or "5-5" in m) else "high"
         return _profile(
             profile_id="anthropic_claude",
@@ -353,7 +374,7 @@ def get_model_capabilities(model: str, provider: str = "", base_url: str = "") -
         )
 
     # 4. DeepSeek 系列
-    if "deepseek" in m or "deepseek" in p or "api.deepseek.com" in u:
+    if explicit_family == "deepseek" or (explicit_family is None and ("deepseek" in p or "api.deepseek.com" in u)):
         is_plain_v3 = "v3" in m and not any(t in m for t in ("v3.1", "v3.2", "r1", "reasoner", "v4"))
         if is_plain_v3 or ("chat" in m and "v4" not in m and "r1" not in m and "reasoner" not in m):
             return _profile(
@@ -420,7 +441,7 @@ def get_model_capabilities(model: str, provider: str = "", base_url: str = "") -
         )
 
     # 5. 智谱 GLM 系列
-    if "glm" in m or "bigmodel.cn" in u or "智谱" in p:
+    if explicit_family == "glm" or (explicit_family is None and ("bigmodel.cn" in u or "智谱" in p)):
         if any(tag in m for tag in ("glm-5.3", "glm-5.4", "glm-5.5")):
             return _profile(
                 profile_id="zhipu_glm53",
@@ -486,7 +507,7 @@ def get_model_capabilities(model: str, provider: str = "", base_url: str = "") -
         )
 
     # 6. 火山方舟豆包 Seed 系列
-    if "doubao" in m or "volces.com" in u or "豆包" in p or "ark" in p:
+    if explicit_family == "doubao" or (explicit_family is None and ("volces.com" in u or "豆包" in p or "ark" in p)):
         return _profile(
             profile_id="doubao_seed",
             family_label="火山方舟 Doubao-Seed",
@@ -504,7 +525,7 @@ def get_model_capabilities(model: str, provider: str = "", base_url: str = "") -
         )
 
     # 7. OpenAI 系列（同时兼容 OpenRouter 等 openai/gpt-5 前缀写法）
-    if any(leaf.startswith(pfx) for pfx in ("gpt-", "o1", "o3", "o4")) or "openai" in p or "api.openai.com" in u:
+    if explicit_family == "openai" or (explicit_family is None and ("openai" in p or "api.openai.com" in u)):
         if any(tag in leaf for tag in ("gpt-4o", "gpt-4-turbo", "gpt-4.1")):
             max_c = 1_000_000 if "gpt-4.1" in leaf else 128_000
             steps = [32_000, 64_000, 128_000, 512_000, 1_000_000] if max_c == 1_000_000 else [32_000, 64_000, 128_000]

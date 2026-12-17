@@ -53,6 +53,8 @@ _SECRET_ENV_KEYS = frozenset(
         "GEMINI_API_KEY",
         "DEEPSEEK_API_KEY",
         "ZHIPU_API_KEY",
+        "ELSEVIER_API_KEY",
+        "ELSEVIER_INSTTOKEN",
     }
 )
 

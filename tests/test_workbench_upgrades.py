@@ -501,6 +501,13 @@ def test_km_context_units_official_model_capabilities_and_composer_picker(tmp_pa
     ms_ds_off = build_model_settings_for_effort("none", ds4)
     assert ms_ds_off is not None and ms_ds_off.extra_body == {"thinking": {"type": "disabled"}}
 
+    # 跨网关托管模型优先按模型名识别（例如 MiniMax 端点里的 deepseek-flash 必须与官方 deepseek-flash 档位与上下文完全一致）
+    ds_official = get_model_capabilities("deepseek-flash", "DeepSeek", "https://api.deepseek.com/v1")
+    ds_via_minimax = get_model_capabilities("deepseek-flash", "MiniMax", "https://api.minimax.cn/v1")
+    assert ds_via_minimax == ds_official
+    assert [o["value"] for o in ds_via_minimax["effort_options"]] == ["none", "low", "high", "max"]
+    assert [o["tokens"] for o in ds_via_minimax["context_options"]] == [64_000, 128_000, 256_000, 512_000, 1_000_000]
+
     glm53 = get_model_capabilities("glm-5.3", "智谱 GLM")
     assert [o["value"] for o in glm53["effort_options"]] == ["low", "high", "max"]
     assert glm53["can_disable_thinking"] is False
@@ -2735,3 +2742,91 @@ def test_project_picker_pinning_and_left_drawer_workspace_grouping(tmp_path: Pat
         "回到最新输出",
     ):
         assert token in bundle_js, f"Missing project-drawer token in bundle: {token}"
+
+
+def test_user_selectable_target_agent_routing_and_menu_bundle(tmp_path: Path) -> None:
+    """校验 + 菜单子专员自选（既支持 Coordinator 自动调度，也支持用户手动直连 6 类专员）与后端/Plan 模式联动。"""
+    from app.routers.chats import StreamTurnBody
+    from dynopt.agents import build_research_team
+    from dynopt.agents.common import normalize_target_agent
+
+    # 1. 名称与别名规范化
+    assert normalize_target_agent(None) == "auto"
+    assert normalize_target_agent("") == "auto"
+    assert normalize_target_agent("auto") == "auto"
+    assert normalize_target_agent("paper_writer") == "PaperWriter"
+    assert normalize_target_agent("PaperWriter") == "PaperWriter"
+    assert normalize_target_agent("formulator") == "Formulator"
+    assert normalize_target_agent("solver") == "Solver"
+    assert normalize_target_agent("debugger") == "Debugger"
+    assert normalize_target_agent("analyst") == "Analyst"
+    assert normalize_target_agent("illustrator") == "Illustrator"
+    assert normalize_target_agent("unknown_xyz") == "auto"
+
+    # 2. ResearchTeam.resolve_starting_agent 自动调度 vs 用户显式指定
+    team = build_research_team(execution_mode="standard")
+    assert team.resolve_starting_agent("auto", has_history=False).name == "Coordinator"
+    assert (
+        team.resolve_starting_agent("auto", active_agent_name="PaperWriter", has_history=True).name
+        == "PaperWriter"
+    )
+    for spec_name in ("Formulator", "Solver", "Debugger", "Analyst", "Illustrator", "PaperWriter"):
+        chosen = team.resolve_starting_agent(spec_name, has_history=False)
+        assert chosen.name == spec_name
+        if spec_name == "Formulator":
+            assert chosen.tool_use_behavior == "run_llm_again"
+
+    # 3. Plan 只读模式下直连 Solver / Analyst 也会严格剥离写盘与重计算工具
+    plan_team = build_research_team(execution_mode="plan")
+    solver_plan_tools = {getattr(t, "name", "") for t in plan_team.solver.tools}
+    analyst_plan_tools = {getattr(t, "name", "") for t in plan_team.analyst.tools}
+    assert "run_in_cuda_sandbox" not in solver_plan_tools
+    assert "list_solver_templates" in solver_plan_tools
+    assert "run_python_analysis" not in analyst_plan_tools
+    assert "plot_control_trajectories" not in analyst_plan_tools
+    assert "read_document_file" in analyst_plan_tools
+
+    # 4. API Schema 校验与前端 + 菜单构建产物校验
+    body = StreamTurnBody(message="整理参考文献目录", target_agent="paper_writer")
+    assert body.target_agent == "PaperWriter"
+    assert StreamTurnBody(message="普通任务").target_agent == "auto"
+
+    ws = _make_isolated_ws(tmp_path)
+    seen_targets: list[str] = []
+
+    async def _fake_runner(message, mode, run_state, history, approval_handler):
+        seen_targets.append(str(run_state.target_agent))
+        yield StreamEvent(
+            event_type="done",
+            agent_name="PaperWriter",
+            stage="完成",
+            content="已由 PaperWriter 按内置引用规则处理",
+            metadata={"input_list": [{"role": "user", "content": message}, {"role": "assistant", "content": "ok"}]},
+        )
+
+    app = create_app(web_settings=ws, custom_runner=_fake_runner)
+    client = TestClient(app)
+    client.post("/api/auth/register", json={"username": "agent_picker", "password": "secret123"})
+    chat_id = client.post("/api/chats", json={"title": "专员自选测试", "mode": "chat"}).json()["chat"]["chat_id"]
+    resp = client.post(
+        f"/api/chats/{chat_id}/stream",
+        json={"message": "按内置引用规则拟定参考文献目录", "mode": "chat", "target_agent": "PaperWriter"},
+    )
+    assert resp.status_code == 200
+    assert seen_targets == ["PaperWriter"]
+
+    reloaded = client.get(f"/api/chats/{chat_id}").json()["chat"]
+    user_items = [it["payload"] for it in reloaded["items"] if it["event_type"] == "user_message"]
+    assert user_items[-1]["target_agent"] == "PaperWriter"
+
+    _html, bundle_js, _css = _fetch_spa_bundle(client)
+    for token in (
+        "执行专员",
+        "自动调度（Coordinator 判断）",
+        "恢复自动调度",
+        "data-target-agent",
+        "data-active-target-agent",
+        "dynopt_target_agent",
+        "target_agent",
+    ):
+        assert token in bundle_js, f"Missing subagent picker token in bundle: {token}"

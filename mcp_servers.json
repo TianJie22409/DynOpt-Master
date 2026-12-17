@@ -19,6 +19,20 @@
       "url": "https://lacuna.tiptreesystems.com/api/mcp",
       "timeout_seconds": 25.0,
       "cache_tools_list": true
+    },
+    {
+      "name": "academic_mcp",
+      "transport": "stdio",
+      "enabled": true,
+      "description": "Academic MCP 多源学术检索与 PDF 下载阅读服务（覆盖 CrossRef / Semantic Scholar / arXiv / PubMed / Springer / IEEE / ScienceDirect / Scopus / Google Scholar 等 18 源）",
+      "command": "${SCIENCE_PYTHON}",
+      "args": ["-B", "-m", "dynopt.mcp_client.academic_server"],
+      "cwd": "${PROJECT_ROOT}",
+      "env": {
+        "ACADEMIC_MCP_DOWNLOAD_PATH": "${DATA_DIR}/academic_mcp_downloads"
+      },
+      "timeout_seconds": 30.0,
+      "cache_tools_list": true
     }
   ]
 }

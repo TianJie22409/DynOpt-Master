@@ -48,6 +48,7 @@ export interface QueuedMessageItem {
   id: string;
   text: string;
   images: PendingImage[];
+  files?: PendingFile[];
   createdAt: number;
 }
 
@@ -135,6 +136,19 @@ export interface PendingImage {
   filename: string;
   width: number;
   height: number;
+}
+
+export interface PendingFile {
+  file_id: string;
+  filename: string;
+  ext: string;
+  size: number;
+  format?: string;
+  page_count?: number | null;
+  slide_count?: number | null;
+  sheet_count?: number | null;
+  url: string;
+  abs_path?: string;
 }
 
 export interface BackgroundJobItem {
@@ -289,6 +303,16 @@ export interface UserOptionAnswer {
 }
 
 export type ExecutionMode = "standard" | "plan" | "goal";
+
+export type TargetAgentOption =
+  | "auto"
+  | "Formulator"
+  | "Solver"
+  | "Debugger"
+  | "Analyst"
+  | "Illustrator"
+  | "PaperWriter"
+  | "Reviewer";
 
 export interface McpServerStatusItem {
   name: string;

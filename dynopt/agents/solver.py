@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
 from agents import Agent
 
-from dynopt.agents.common import make_guarded_sandbox_tool, read_run_state
+from dynopt.agents.common import make_guarded_sandbox_tool, read_run_state, render_runtime_mode_block
 from dynopt.context import RunState
 from dynopt.hitl import HitlPolicy
 from dynopt.sandbox import list_solver_templates, read_solver_template
@@ -32,10 +32,19 @@ SOLVER_INSTRUCTIONS = """你是 DynOpt-Master 的科学计算与 SciML 求解专
 """
 
 
+def _build_solver_instructions(ctx: Any, _agent: Any) -> str:
+    base = with_human_style(SOLVER_INSTRUCTIONS)
+    state = getattr(ctx, "context", None) if ctx is not None else None
+    mode_block = render_runtime_mode_block(state)
+    if mode_block:
+        return f"{base}\n\n{mode_block}"
+    return base
+
+
 def build_solver_agent(model, *, hitl_policy: Optional[HitlPolicy] = None) -> Agent[RunState]:
     return Agent[RunState](
         name="Solver",
-        instructions=with_human_style(SOLVER_INSTRUCTIONS),
+        instructions=_build_solver_instructions,
         model=model,
         tools=[
             list_solver_templates,

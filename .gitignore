@@ -34,6 +34,8 @@ data/diagrams/
 data/manuscripts/
 data/uploads/
 data/browser_shots/
+data/academic_mcp_downloads/
+data/jobs/
 data/papers/*
 !data/papers/.gitkeep
 data/_duplicate_papers_backup/

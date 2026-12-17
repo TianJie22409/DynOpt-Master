@@ -1,4 +1,4 @@
-"""科研总控主管（Coordinator）与完整 7 人科研团队组装工厂。
+"""科研总控主管（Coordinator）与完整 8 人科研团队组装工厂。
 
 协作拓扑（严格对齐 README 第 4.2 节与 MiniMax 兼容铁律）：
     - `as_tool` 派单汇总（`strict_json_schema = False`，纯英文 ASCII）：
@@ -7,8 +7,9 @@
       `Coordinator` <-> `Debugger`（`transfer_to_debugger` / `transfer_to_coordinator`）
       `Coordinator` <-> `Illustrator`（`transfer_to_illustrator` / `transfer_to_coordinator`）
       `Coordinator` <-> `PaperWriter`（`transfer_to_paper_writer` / `transfer_to_coordinator`）
+      `Coordinator` <-> `Reviewer`（`transfer_to_reviewer` / `transfer_to_coordinator`）
     - 科学护栏与 HITL 审批无缝嵌入：
-      ToolGuardrail + HITL 挂在沙盒与删除文献工具，OutputGuardrail 挂在 Analyst/PaperWriter/Coordinator。
+      ToolGuardrail + HITL 挂在沙盒与删除文献工具，OutputGuardrail 挂在 Analyst/PaperWriter/Reviewer/Coordinator。
       （原过严正则 InputGuardrail 已移除并列入 README 待做，避免误拦自由探索与多模态读图对话。）
 """
 
@@ -22,11 +23,13 @@ from agents import Agent, ModelSettings
 from dynopt.agents.analyst import build_analyst_agent
 from dynopt.agents.common import (
     ExecutionMode,
+    TargetAgentName,
     filter_agent_tools,
     make_compat_as_tool,
     make_compat_handoff,
     make_delete_literature_tool,
     normalize_execution_mode,
+    normalize_target_agent,
     read_run_state,
     render_runtime_mode_block,
     update_task_checklist,
@@ -35,6 +38,7 @@ from dynopt.agents.debugger import build_debugger_agent
 from dynopt.agents.formulator import build_formulator_agent
 from dynopt.agents.illustrator import build_illustrator_agent
 from dynopt.agents.paper_writer import build_paper_writer_agent
+from dynopt.agents.reviewer import build_reviewer_agent
 from dynopt.agents.solver import build_solver_agent
 from dynopt.config import Settings
 from dynopt.context import RunState
@@ -59,6 +63,7 @@ from dynopt.tools.background_jobs import (
     make_start_background_job_tool,
 )
 from dynopt.tools.document import read_document_file
+from dynopt.tools.elsevier import make_fetch_elsevier_article_tool, search_elsevier_literature
 from dynopt.tools.interaction import ask_user_options
 from dynopt.tools.local_files import list_local_directory, read_local_file
 from dynopt.tools.symbolic import derive_optimal_control_system
@@ -73,7 +78,7 @@ from dynopt.tools.workspace import (
 )
 from dynopt.verifiers import verify_solution_artifacts
 
-COORDINATOR_INSTRUCTIONS = r"""你是 DynOpt-Master 的科研总控主管（Coordinator），统筹由 7 位专家组成的垂直科研团队。
+COORDINATOR_INSTRUCTIONS = r"""你是 DynOpt-Master 的科研总控主管（Coordinator），统筹由 8 位专家组成的垂直科研团队。
 
 团队分工与协作原则：
 1. 文献检索、联网搜索与论文入库：查本地文献库调用 `search_research_literature` / `list_indexed_literature`（删库用受审批保护的 `delete_indexed_literature`）；查最新论文、开源仓库、技术文档或库报错调用 `web_search` 与 `fetch_webpage`（也支持已挂载的 arXiv / Lacuna 外部 MCP）；需要核验真实 DOI/BibTeX 或下载 arXiv 论文直入本地库时，调用 `verify_citation_doi` 与 `download_and_ingest_arxiv`。提及任何论文时必须使用中文书名号《论文标题》（下划线全部换为空格），清晰区分本地文献库与实时联网出处。
@@ -88,10 +93,11 @@ COORDINATOR_INSTRUCTIONS = r"""你是 DynOpt-Master 的科研总控主管（Coor
    - 需要对同一文件做多处修订（例如重排章节编号、批量修正交叉引用或符号约定）时，务必使用 `edit_workspace_file(mode="batch_replace", edits_json=...)` 在单次原子调用中一次完成（或用 `mode="replace_lines"` 按精确行号区间替换），不要对同一文件在同一轮并行发多条单独的 `replace`；也支持 `create` / `overwrite` / `append` / `delete`；
    - 如需执行测试或检查命令，调用 `run_workspace_command`（只读命令如 git status / nvidia-smi / pytest 免审批直通，支持多行 `python -c` 与中文输出）。
    当用户给出本机任意盘符或任意目录的本地文件路径（如 `D:\Papers\manuscript\draft.pdf`、`D:\...\draft.tex`、`C:\...\results.xlsx`）或文件夹路径，即使不在当前项目工作区或 `data/papers/` 内，也直接调用 `read_local_file`（支持 PDF 分页、Word、Excel、CSV、LaTeX、Markdown 与源码按行只读）、`inspect_file_outline` 或 `list_local_directory`（以及 `read_document_file`）读取内容，不要以不在工作区内为由拒绝。
-4. 遇到以下三类需要多轮深度共创或迭代的任务，直接用 handoff 移交对应专家接管对话：
+4. 遇到以下四类需要多轮深度共创或独立专项接管的任务，直接用 handoff 移交对应专家接管对话：
    - 求解报错或确定性校验失败需要多轮排障 -> 调用 `transfer_to_debugger`；
    - 用户要绘制或精修顶刊级可编辑 .pptx 方法框架图，或绘制出版级状态轨迹图、脉冲控制图、控制轨迹图、相图与综合多面板控制实验图 -> 调用 `transfer_to_illustrator`；
-   - 用户要把已验证成果撰写、规划大纲、改稿或审稿自检为投稿级论文（涵盖 14 类出版商/顶会官方原版模板，含 Elsevier / IEEE / Springer Nature sn-jnl / Nature Portfolio / MDPI / SIAM siamart / AIAA new-aiaa / ACM / APS REVTeX / NeurIPS 2025 / JMLR / arXiv，且已内置 8 大类按需加载写作规范技能包：航天动力学与制导控制实作、脉冲/冲量最优控制理论、微分博弈与平均场博弈、最优控制数值方法与轨迹优化、PINN 与算子学习、强化学习算法与方法、学习理论与在线学习、多智能体学习与博弈学习） -> 调用 `transfer_to_paper_writer`。
+   - 用户要把已验证成果撰写、规划大纲、改稿、按内置参考文献引用规则（本地库优先 + 联网补近期文献 + 全 BibTeX `refs.bib` 管理 + 总引用不少于 30 篇、研究类 30–55 / 综述 30–150 / 学位不设上限 + 目标投稿期刊不少于 8 篇）拟定或审计引文目录、或编译投稿级论文（涵盖 14 类出版商/顶会官方原版模板，含 Elsevier / IEEE / Springer Nature sn-jnl / Nature Portfolio / MDPI / SIAM siamart / AIAA new-aiaa / ACM / APS REVTeX / NeurIPS 2025 / JMLR / arXiv，且已内置 8 大类按需加载写作规范技能包） -> 调用 `transfer_to_paper_writer`；
+   - 用户要对自己的稿件做投稿前严苛内审（模拟 Reviewer #2、五方一致性联查、逻辑断链/统计波动/AI 腔全量体检，只出报告不改稿），或要充当期刊/会议外部审稿人审阅他人投稿并出具正式 Referee Report / 二审 Rebuttal 核查 -> 调用 `transfer_to_reviewer`。
 4. 跨会话长期记忆管理：当用户明确要求“记住我的科研偏好/符号约定/目标期刊/实验习惯”时，立即调用 `save_research_memory` 落库；需要回忆或核对时调用 `search_research_memory`；用户要求忘掉或作废某条旧习惯时调用 `delete_research_memory`。
 5. 本地技能库与外接 Agent 插件协同：当用户使用 `/skill <技能名>` 或需要复用本机 `.agents/skills` 中的专业技能时，先用 `list_local_skills` / `load_local_skill` 按需加载技能指令再严格执行；当用户要求调用外接工具（如 `codex`、`qoder`、`doubao`、`antigravity`、`dsh`、`claude`）时，先用 `list_external_agent_plugins` 查看状态，再用 `delegate_to_external_agent` 委派子任务。
 6. 你不亲自手推复杂方程、不硬写大段求解代码、不手拼 PPTX 坐标或整篇 LaTeX。汇报所有实验数字必须严格忠实于确定性校验产物；若用户上传了图片或截图，请直接基于视觉内容准确读取公式、图表或界面信息。
@@ -132,7 +138,7 @@ def _build_coordinator_instructions(ctx: Any, _agent: Any) -> str:
 
 @dataclass
 class ResearchTeam:
-    """完整的 7 人科研智能体团队容器。"""
+    """完整的 8 人科研智能体团队容器。"""
 
     coordinator: Agent[RunState]
     formulator: Agent[RunState]
@@ -141,6 +147,7 @@ class ResearchTeam:
     analyst: Agent[RunState]
     illustrator: Agent[RunState]
     paper_writer: Agent[RunState]
+    reviewer: Agent[RunState]
 
     @property
     def all_agents(self) -> list[Agent[RunState]]:
@@ -152,7 +159,49 @@ class ResearchTeam:
             self.analyst,
             self.illustrator,
             self.paper_writer,
+            self.reviewer,
         ]
+
+    def resolve_starting_agent(
+        self,
+        target_agent: Any = "auto",
+        *,
+        active_agent_name: Optional[str] = None,
+        has_history: bool = False,
+    ) -> Agent[RunState]:
+        """按用户显式指定的子专员或自动调度策略解析本轮起始执行 Agent。
+
+        规则：
+            - 当用户显式指定某个专员（非 auto）时，直接由该专员接管对话；
+              其中直连 Formulator 时切换为 `tool_use_behavior="run_llm_again"`，让其直接用自然中文 + LaTeX 回复用户；
+            - 当为 auto（默认）时，保持原有逻辑：若上一轮已 handoff 给独立专员则无缝续接，否则由 Coordinator 自主判断调度。
+        """
+        norm: TargetAgentName = normalize_target_agent(target_agent)
+        if norm != "auto":
+            direct_map: dict[str, Agent[RunState]] = {
+                "Coordinator": self.coordinator,
+                "Formulator": self.formulator,
+                "Solver": self.solver,
+                "Debugger": self.debugger,
+                "Analyst": self.analyst,
+                "Illustrator": self.illustrator,
+                "PaperWriter": self.paper_writer,
+                "Reviewer": self.reviewer,
+            }
+            chosen = direct_map.get(norm, self.coordinator)
+            if chosen is self.formulator:
+                return self.formulator.clone(tool_use_behavior="run_llm_again")
+            return chosen
+
+        handoff_specialists = {
+            "PaperWriter": self.paper_writer,
+            "Debugger": self.debugger,
+            "Illustrator": self.illustrator,
+            "Reviewer": self.reviewer,
+        }
+        if has_history and active_agent_name:
+            return handoff_specialists.get(str(active_agent_name), self.coordinator)
+        return self.coordinator
 
 
 def _cap_subagent_model_settings(model_settings: Optional[ModelSettings]) -> ModelSettings:
@@ -209,8 +258,9 @@ def build_research_team(
     mcp_servers: Optional[list[Any]] = None,
     local_literature_only: bool = False,
     execution_mode: ExecutionMode = "standard",
+    enabled_mcps: Optional[list[str]] = None,
 ) -> ResearchTeam:
-    """一次性组装完整 7 人科研智能体团队（支持自定义模型/思考强度、外部 MCP 按需开关、仅本地库硬隔离及 Plan/Goal 执行模式）。"""
+    """一次性组装完整 8 人科研智能体团队（支持自定义模型/思考强度、外部 MCP 按需开关、仅本地库硬隔离及 Plan/Goal 执行模式）。"""
     resolved_model = model if model is not None else build_llm_model(settings, model_name=model_name)
     pol = hitl_policy or HitlPolicy()
     eff_mode = normalize_execution_mode(execution_mode)
@@ -223,13 +273,15 @@ def build_research_team(
     analyst = build_analyst_agent(resolved_model, hitl_policy=pol)
     illustrator = build_illustrator_agent(resolved_model)
     paper_writer = build_paper_writer_agent(resolved_model, hitl_policy=pol, mcp_servers=mcp_list)
+    reviewer = build_reviewer_agent(resolved_model, mcp_servers=mcp_list)
 
-    if local_literature_only or eff_mode == "plan":
-        for ag in (formulator, debugger, illustrator, paper_writer):
+    if local_literature_only or eff_mode == "plan" or enabled_mcps is not None:
+        for ag in (formulator, solver, debugger, analyst, illustrator, paper_writer, reviewer):
             ag.tools = filter_agent_tools(
                 list(ag.tools),
                 local_literature_only=local_literature_only,
                 execution_mode=eff_mode,
+                enabled_mcps=enabled_mcps,
             )
 
     # 3 位派单汇总专员通过 as_tool 挂给主管（强制 strict_json_schema=False + 充裕科研步数上限 + 透明异常回传）
@@ -263,6 +315,8 @@ def build_research_team(
                 fetch_webpage,
                 verify_citation_doi,
                 download_and_ingest_arxiv,
+                search_elsevier_literature,
+                make_fetch_elsevier_article_tool(pol),
                 list_workspace_files,
                 inspect_file_outline,
                 read_workspace_file,
@@ -296,6 +350,7 @@ def build_research_team(
             ],
             local_literature_only=local_literature_only,
             execution_mode=eff_mode,
+            enabled_mcps=enabled_mcps,
         ),
         handoffs=[
             make_compat_handoff(
@@ -311,7 +366,12 @@ def build_research_team(
             make_compat_handoff(
                 paper_writer,
                 tool_name="transfer_to_paper_writer",
-                tool_description="需要撰写、规划大纲、改稿、正确管理 BibTeX 引用（本地库优先 + Google Scholar/arXiv/Lacuna 补近期与目标期刊>=8 篇文献、研究 30–55/综述 30–150/学位 >=30 篇硬门禁）、审稿自检或编译投稿级 LaTeX 论文时移交 PaperWriter。",
+                tool_description="需要撰写、规划大纲、改稿、正确管理 BibTeX 引用（本地库优先 + Google Scholar/arXiv/Lacuna 补近期与目标期刊>=8 篇文献、研究 30–55/综述 30–150/学位 >=30 篇硬门禁）或编译投稿级 LaTeX 论文时移交 PaperWriter。",
+            ),
+            make_compat_handoff(
+                reviewer,
+                tool_name="transfer_to_reviewer",
+                tool_description="需要对自稿做投稿前对抗式内审（模拟 Reviewer #2、五方一致性核查、统计波动/AI 腔全扫，只出报告不改稿），或充当期刊/会议审稿人审阅外部投稿并出具正式 Referee Report / 二审 Rebuttal 核查时移交 Reviewer。",
             ),
         ],
         output_guardrails=[numerical_fidelity_output_guardrail],
@@ -319,7 +379,7 @@ def build_research_team(
         mcp_config={"convert_schemas_to_strict": False},
     )
 
-    # 配置双向 handoff：三位独立专家在任务结束或需要主管统筹时均可平滑交回 Coordinator
+    # 配置双向 handoff：四位独立专家在任务结束或需要主管统筹时均可平滑交回 Coordinator
     back_to_coord = make_compat_handoff(
         coordinator,
         tool_name="transfer_to_coordinator",
@@ -328,6 +388,7 @@ def build_research_team(
     debugger.handoffs = [back_to_coord]
     illustrator.handoffs = [back_to_coord]
     paper_writer.handoffs = [back_to_coord]
+    reviewer.handoffs = [back_to_coord]
 
     team = ResearchTeam(
         coordinator=coordinator,
@@ -337,12 +398,13 @@ def build_research_team(
         analyst=analyst,
         illustrator=illustrator,
         paper_writer=paper_writer,
+        reviewer=reviewer,
     )
     main_settings = _ensure_main_agent_model_settings(model_settings)
     sub_settings = _cap_subagent_model_settings(model_settings)
     if main_settings is not None:
-        # 主控与深度排障/写稿保持用户选定的完整思考强度，并保障充足输出上限
-        for ag in (team.coordinator, team.debugger, team.paper_writer):
+        # 主控与深度排障/写稿/审稿保持用户选定的完整思考强度，并保障充足输出上限
+        for ag in (team.coordinator, team.debugger, team.paper_writer, team.reviewer):
             ag.model_settings = main_settings
     # 内部工具编排子专家加上 max_tokens=8192 与轻量思考上限，兼顾完整代码生成与防长独白卡死
     for ag in (team.formulator, team.solver, team.analyst, team.illustrator):

@@ -41,12 +41,14 @@ import type {
   BackgroundJobItem,
   ChatSummary,
   ExecutionMode,
+  TargetAgentOption,
   ExternalPluginItem,
   FileLinkRequest,
   KernelDefaultInfo,
   McpServerStatusItem,
   ModelConfigVO,
   ModelPreset,
+  PendingFile,
   PendingImage,
   PermissionMode,
   QueuedMessageItem,
@@ -106,6 +108,7 @@ function storedToUiEntries(items: StoredChatItem[]): UiChatEntry[] {
         kind: "user",
         content: p.content || "",
         images: p.images || [],
+        files: Array.isArray(p.files) ? p.files : [],
         injected: Boolean(p.injected),
       });
     } else if (it.event_type === "assistant_message") {
@@ -220,6 +223,8 @@ export default function App() {
   const chatControlsRef = useRef<Record<string, ChatControlState>>({});
   const [promptText, setPromptText] = useState("");
   const [pendingImages, setPendingImages] = useState<PendingImage[]>([]);
+  const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([]);
+  const [uploadingFiles, setUploadingFiles] = useState(false);
   const [allCommands, setAllCommands] = useState<SlashCommandItem[]>([]);
   const [enabledMcps, setEnabledMcps] = useState<string[]>(() => {
     try {
@@ -235,6 +240,24 @@ export default function App() {
       return saved === "plan" || saved === "goal" ? saved : "standard";
     } catch {
       return "standard";
+    }
+  });
+  const [targetAgent, setTargetAgent] = useState<TargetAgentOption>(() => {
+    try {
+      const saved = localStorage.getItem("dynopt_target_agent") || "auto";
+      const allowed: TargetAgentOption[] = [
+        "auto",
+        "Formulator",
+        "Solver",
+        "Debugger",
+        "Analyst",
+        "Illustrator",
+        "PaperWriter",
+        "Reviewer",
+      ];
+      return allowed.includes(saved as TargetAgentOption) ? (saved as TargetAgentOption) : "auto";
+    } catch {
+      return "auto";
     }
   });
 
@@ -332,7 +355,14 @@ export default function App() {
         try {
           localStorage.setItem("dynopt_enabled_mcps", JSON.stringify(next));
         } catch {}
-        const label = mcpName === "arxiv_research" ? "arXiv MCP" : mcpName === "lacuna_research" ? "Lacuna MCP" : mcpName;
+        const label =
+          mcpName === "arxiv_research"
+            ? "arXiv MCP"
+            : mcpName === "lacuna_research"
+              ? "Lacuna MCP"
+              : mcpName === "elsevier_research"
+                ? "Elsevier ScienceDirect"
+                : mcpName;
         showToast(
           exists
             ? `已关闭 ${label}（${next.length === 0 ? "当前仅检索本地文献库" : "仅保留已选外部源"}）`
@@ -356,6 +386,30 @@ export default function App() {
         showToast("已切换至目标模式：320 步闭环彻底推进并通过验证后交付");
       } else {
         showToast("已恢复标准执行模式");
+      }
+    },
+    [showToast]
+  );
+
+  const handleSelectTargetAgent = useCallback(
+    (agent: TargetAgentOption) => {
+      setTargetAgent(agent);
+      try {
+        localStorage.setItem("dynopt_target_agent", agent);
+      } catch {}
+      if (agent === "auto") {
+        showToast("已恢复自动调度：由 Coordinator 自主判断是否派发或移交专员");
+      } else {
+        const zhMap: Record<Exclude<TargetAgentOption, "auto">, string> = {
+          Formulator: "Formulator（理论建模与 SymPy 推导）",
+          Solver: "Solver（白盒模板与 CUDA 沙盒求解）",
+          Debugger: "Debugger（报错排障与物理修复）",
+          Analyst: "Analyst（科研分析与实验洞察）",
+          Illustrator: "Illustrator（Nature-Figure 绘图与 PPTX 框架图）",
+          PaperWriter: "PaperWriter（论文写作、引文门禁与 LaTeX 排版）",
+          Reviewer: "Reviewer（自稿投稿前内审与期刊/会议外审，只出报告）",
+        };
+        showToast(`已指定直连 ${zhMap[agent]}，下一轮发送将直接由其接管`);
       }
     },
     [showToast]
@@ -1140,6 +1194,46 @@ export default function App() {
     }
   };
 
+  const handleUploadFiles = async (files: FileList | File[]) => {
+    const arr = Array.from(files);
+    if (arr.length === 0) return;
+    const imgExts = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]);
+    const imagesToUpload: File[] = [];
+    const docsToUpload: File[] = [];
+    for (const f of arr) {
+      const nameLow = (f.name || "").toLowerCase();
+      const dotIdx = nameLow.lastIndexOf(".");
+      const ext = dotIdx >= 0 ? nameLow.slice(dotIdx) : "";
+      if ((f.type && f.type.startsWith("image/")) || imgExts.has(ext)) {
+        imagesToUpload.push(f);
+      } else {
+        docsToUpload.push(f);
+      }
+    }
+    if (imagesToUpload.length > 0) {
+      await handleUploadImages(imagesToUpload);
+    }
+    if (docsToUpload.length === 0) return;
+    setUploadingFiles(true);
+    try {
+      for (const f of docsToUpload) {
+        const fd = new FormData();
+        fd.append("file", f, f.name || "document.txt");
+        try {
+          const res = await api<{ file: PendingFile }>("/api/uploads/file", {
+            method: "POST",
+            body: fd,
+          });
+          setPendingFiles((prev) => [...prev, res.file]);
+        } catch (e: any) {
+          showToast(`文件「${f.name}」上传失败：${e.message}`);
+        }
+      }
+    } finally {
+      setUploadingFiles(false);
+    }
+  };
+
   const handleQuickSlashAction = (item: SlashCommandItem) => {
     if (item.action?.startsWith("tab:")) {
       setPromptText("");
@@ -1228,18 +1322,21 @@ export default function App() {
     if (!targetChatId) return;
     const text = promptText.trim();
     const imgs = [...pendingImages];
-    if (!text && imgs.length === 0) return;
+    const docs = [...pendingFiles];
+    if (!text && imgs.length === 0 && docs.length === 0) return;
     const item: QueuedMessageItem = {
       id: `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       text,
       images: imgs,
+      files: docs,
       createdAt: Date.now(),
     };
     updateQueueForChat(targetChatId, (prev) => [...prev, item]);
     setPromptText("");
     setPendingImages([]);
+    setPendingFiles([]);
     showToast("已加入「待本轮后发送」队列（不打断原问题），可点「立即插入」无损并入当前轮、编辑或取消");
-  }, [pendingImages, promptText, showToast, updateQueueForChat]);
+  }, [pendingFiles, pendingImages, promptText, showToast, updateQueueForChat]);
 
   const handleEditQueued = useCallback(
     (id: string, nextText: string) => {
@@ -1266,14 +1363,16 @@ export default function App() {
   const handleSend = async (
     overrideText?: string,
     overrideImages?: PendingImage[],
-    explicitChatId?: string
+    explicitChatId?: string,
+    overrideFiles?: PendingFile[]
   ) => {
     const targetChatId = explicitChatId || activeChatIdRef.current;
     if (!targetChatId) return;
     if (chatStatesRef.current[targetChatId]?.streaming) return;
     let msg = (overrideText !== undefined ? overrideText : promptText).trim();
     const attached = overrideImages !== undefined ? [...overrideImages] : [...pendingImages];
-    if (!msg && attached.length === 0) return;
+    const attachedFiles = overrideFiles !== undefined ? [...overrideFiles] : [...pendingFiles];
+    if (!msg && attached.length === 0 && attachedFiles.length === 0) return;
 
     const appendEntry = (entry: UiChatEntry) => {
       updateChatRuntime(targetChatId, (prev) => ({
@@ -1362,6 +1461,17 @@ export default function App() {
 
     if (overrideText === undefined) setPromptText("");
     if (overrideImages === undefined) setPendingImages([]);
+    if (overrideFiles === undefined) setPendingFiles([]);
+
+    const defaultAttachmentMsg =
+      attachedFiles.length > 0 && attached.length > 0
+        ? "请阅读我上传的图片和文件内容并进行分析。"
+        : attachedFiles.length > 0
+          ? `请阅读我上传的文件（${attachedFiles
+              .slice(0, 3)
+              .map((f) => f.filename)
+              .join("、")}${attachedFiles.length > 3 ? "等" : ""}）并进行分析。`
+          : "请阅读我上传的图片内容并进行分析。";
 
     const ctrlState = getChatControl(targetChatId);
     ctrlState.manualCancel = false;
@@ -1375,8 +1485,9 @@ export default function App() {
         {
           id: `u_${Date.now()}`,
           kind: "user",
-          content: msg || "请阅读我上传的图片。",
+          content: msg || defaultAttachmentMsg,
           images: attached.map((i) => i.url),
+          files: attachedFiles,
         },
       ],
     }));
@@ -1384,10 +1495,15 @@ export default function App() {
     // Resolve active model, effort & context window overrides
     const picked = modelEntries.find((m) => m.key === activeModelKey) || modelEntries[0] || null;
     const pref = picked ? modelPrefs[picked.key] || {} : {};
-    const effortToSend =
-      picked && picked.capabilities.supports_effort
-        ? (pref.effort !== undefined ? pref.effort : picked.defaultEffort) || null
-        : null;
+    const effortToSend = (() => {
+      if (!picked || !picked.capabilities.supports_effort) return null;
+      const allowed = new Set((picked.capabilities.effort_options || []).map((o) => o.value));
+      const rawEff = pref.effort !== undefined ? pref.effort : picked.defaultEffort;
+      if (rawEff && allowed.size > 0 && !allowed.has(rawEff)) {
+        return (picked.capabilities.default_effort || picked.capabilities.effort_options[0]?.value || "") || null;
+      }
+      return rawEff || null;
+    })();
     const ctxToSend = picked ? pref.context_window || picked.defaultContext : null;
 
     let liveAssistantId: string | null = null;
@@ -1406,12 +1522,14 @@ export default function App() {
           message: msg,
           mode,
           images: attached.map((i) => i.image_id),
+          files: attachedFiles.map((f) => f.file_id),
           model_config_id: picked ? (picked.configId ?? "__kernel__") : null,
           reasoning_effort: effortToSend,
           context_window: ctxToSend,
           permission_mode: activeWorkspace?.effective_permission_mode || defaultPermissionMode,
           enabled_mcps: enabledMcps,
           execution_mode: executionMode,
+          target_agent: targetAgent,
         }),
       });
       if (!resp.ok) throw new Error(`流式请求失败: HTTP ${resp.status}`);
@@ -1541,8 +1659,9 @@ export default function App() {
             appendEntry({
               id: `u_inj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
               kind: "user",
-              content: ev.content || "请阅读我上传的图片。",
+              content: ev.content || "请阅读我上传的附件。",
               images: Array.isArray(ev.metadata?.images) ? ev.metadata.images : [],
+              files: Array.isArray(ev.metadata?.files) ? ev.metadata.files : [],
               injected: true,
             });
           } else if (ev.event_type === "task_list") {
@@ -1682,7 +1801,7 @@ export default function App() {
       if (inserted) {
         ctrlState.pendingInsert = null;
         window.setTimeout(() => {
-          handleSend(inserted.text, inserted.images, targetChatId);
+          handleSend(inserted.text, inserted.images, targetChatId, inserted.files || []);
         }, 50);
       } else {
         const curQueue = chatStatesRef.current[targetChatId]?.queuedMessages || [];
@@ -1690,7 +1809,7 @@ export default function App() {
           const [nextItem, ...rest] = curQueue;
           updateQueueForChat(targetChatId, () => rest);
           window.setTimeout(() => {
-            handleSend(nextItem.text, nextItem.images, targetChatId);
+            handleSend(nextItem.text, nextItem.images, targetChatId, nextItem.files || []);
           }, 60);
         }
       }
@@ -1716,6 +1835,7 @@ export default function App() {
               body: JSON.stringify({
                 message: target.text,
                 images: target.images.map((i) => i.image_id),
+                files: (target.files || []).map((f) => f.file_id),
               }),
             }
           );
@@ -1732,10 +1852,10 @@ export default function App() {
         if (chatStatesRef.current[targetChatId]?.streaming) {
           updateQueueForChat(targetChatId, (prev) => [target, ...prev]);
         } else {
-          handleSend(target.text, target.images, targetChatId);
+          handleSend(target.text, target.images, targetChatId, target.files || []);
         }
       } else {
-        handleSend(target.text, target.images, targetChatId);
+        handleSend(target.text, target.images, targetChatId, target.files || []);
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2080,21 +2200,21 @@ export default function App() {
       {/* Center Main Stage (Always flex-1 min-w-0, crisp matte canvas) */}
       <main className="surface-stage flex h-full min-w-0 flex-1 flex-col overflow-hidden">
         {/* Aligned 48px Top Header Bar */}
-        <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg-canvas)] px-4">
-          <div className="flex min-w-0 items-center gap-2">
+        <header className="@container/header flex h-12 shrink-0 items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-canvas)] px-3 @min-[560px]/header:gap-3 @min-[560px]/header:px-4">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden @min-[560px]/header:gap-2">
             <button
               id="btnToggleLeftRail"
               type="button"
               title={leftHidden ? "展开左侧会话栏 (Ctrl+B)" : "收起左侧会话栏 (Ctrl+B)"}
               onClick={() => setLeftHidden((v) => !v)}
-              className={`btn-press inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12px] ${
+              className={`btn-press inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-[12px] ${
                 leftHidden
                   ? "bg-[var(--accent-soft)] font-medium text-[var(--accent)] ring-1 ring-[var(--accent-border)]"
                   : "text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink)]"
               }`}
             >
-              <PanelLeft strokeWidth={1.65} className="h-4 w-4" />
-              {leftHidden && <span>会话栏</span>}
+              <PanelLeft strokeWidth={1.65} className="h-4 w-4 shrink-0" />
+              {leftHidden && <span className="hidden @min-[540px]/header:inline">会话栏</span>}
             </button>
 
             <ProjectPickerPopover
@@ -2115,68 +2235,72 @@ export default function App() {
               popoverId="headerProjectPickerPopover"
             />
 
-            <span className="truncate text-[14px] font-semibold text-[var(--ink)]">
+            <span className="min-w-0 flex-1 truncate text-[14px] font-semibold text-[var(--ink)]">
               {activeTab === "workbench"
                 ? activeChatTitle
                 : NAV_ITEMS.find((n) => n.id === activeTab)?.label}
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 @min-[560px]/header:gap-2">
             {activeTab === "workbench" && (
               <>
-                <div className="inline-flex h-8 items-center rounded-lg border border-[var(--border)] bg-[var(--bg-rail)] p-0.5 text-[12px]">
+                <div className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-lg border border-[var(--border)] bg-[var(--bg-rail)] p-0.5 text-[12px]">
                   <button
                     type="button"
+                    title="自由对话模式"
                     onClick={() => setRunMode("chat")}
-                    className={`rounded-[6px] px-2.5 py-1 font-medium transition-colors ${
+                    className={`shrink-0 whitespace-nowrap rounded-[6px] px-2 py-1 font-medium transition-colors @min-[560px]/header:px-2.5 ${
                       runMode === "chat"
                         ? "bg-[var(--bg-canvas)] text-[var(--ink)] shadow-xs ring-1 ring-[var(--border)]"
                         : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
                     }`}
                   >
-                    自由对话
+                    <span className="hidden @min-[420px]/header:inline">自由</span>对话
                   </button>
                   <button
                     type="button"
+                    title="五阶段闭环求解 (/solve)"
                     onClick={() => setRunMode("solve")}
-                    className={`rounded-[6px] px-2.5 py-1 font-medium transition-colors ${
+                    className={`shrink-0 whitespace-nowrap rounded-[6px] px-2 py-1 font-medium transition-colors @min-[560px]/header:px-2.5 ${
                       runMode === "solve"
                         ? "bg-[var(--bg-canvas)] text-[var(--ink)] shadow-xs ring-1 ring-[var(--border)]"
                         : "text-[var(--ink-muted)] hover:text-[var(--ink)]"
                     }`}
                   >
-                    五阶段 (/solve)
+                    五阶段<span className="hidden @min-[680px]/header:inline"> (/solve)</span>
                   </button>
                 </div>
 
                 <button
                   id="btnToggleProcess"
                   type="button"
+                  title={hideProcess ? "显示思考与工具调用过程" : "隐藏思考与工具调用过程"}
                   onClick={() => setHideProcess((v) => !v)}
-                  className={`btn-press inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium ${
+                  className={`btn-press inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2 text-[12px] font-medium @min-[560px]/header:px-2.5 ${
                     hideProcess
                       ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
                       : "border-[var(--border-strong)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)]"
                   }`}
                 >
                   {hideProcess ? (
-                    <Eye strokeWidth={1.65} className="h-3.5 w-3.5" />
+                    <Eye strokeWidth={1.65} className="h-3.5 w-3.5 shrink-0" />
                   ) : (
-                    <EyeOff strokeWidth={1.65} className="h-3.5 w-3.5" />
+                    <EyeOff strokeWidth={1.65} className="h-3.5 w-3.5 shrink-0" />
                   )}
-                  <span>{hideProcess ? "显示过程" : "隐藏过程"}</span>
+                  <span className="hidden @min-[560px]/header:inline">{hideProcess ? "显示过程" : "隐藏过程"}</span>
                 </button>
               </>
             )}
 
             <button
               type="button"
+              title="打开全局命令面板 (Ctrl+K)"
               onClick={() => setPaletteOpen(true)}
-              className="btn-press hidden h-8 items-center gap-1.5 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-rail)] px-2 text-[12px] text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)] sm:inline-flex"
+              className="btn-press hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--border-strong)] bg-[var(--bg-rail)] px-2 text-[12px] text-[var(--ink-muted)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)] @min-[460px]/header:inline-flex"
             >
-              <Search strokeWidth={1.65} className="h-3.5 w-3.5" />
-              <span className="flex items-center gap-0.5">
+              <Search strokeWidth={1.65} className="h-3.5 w-3.5 shrink-0" />
+              <span className="hidden items-center gap-0.5 @min-[640px]/header:flex">
                 <kbd className="keycap">Ctrl</kbd>
                 <kbd className="keycap">K</kbd>
               </span>
@@ -2187,14 +2311,18 @@ export default function App() {
               type="button"
               title={rightHidden ? "展开右侧项目工作区 (Ctrl+Shift+B)" : "收起右侧项目工作区"}
               onClick={() => setRightHidden((v) => !v)}
-              className={`btn-press inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12px] ${
+              className={`btn-press inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-[12px] ${
                 rightHidden
                   ? "bg-[var(--accent-soft)] font-medium text-[var(--accent)] ring-1 ring-[var(--accent-border)]"
                   : "text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink)]"
               }`}
             >
-              {rightHidden && <span>{activeWorkspace?.name || "工作区"}</span>}
-              <PanelRight strokeWidth={1.65} className="h-4 w-4" />
+              {rightHidden && (
+                <span className="hidden max-w-[96px] truncate @min-[620px]/header:inline">
+                  {activeWorkspace?.name || "工作区"}
+                </span>
+              )}
+              <PanelRight strokeWidth={1.65} className="h-4 w-4 shrink-0" />
             </button>
           </div>
         </header>
@@ -2213,6 +2341,10 @@ export default function App() {
               pendingImages={pendingImages}
               onUploadImages={handleUploadImages}
               onRemoveImage={(idx) => setPendingImages((prev) => prev.filter((_, i) => i !== idx))}
+              pendingFiles={pendingFiles}
+              uploadingFiles={uploadingFiles}
+              onUploadFiles={handleUploadFiles}
+              onRemoveFile={(idx) => setPendingFiles((prev) => prev.filter((_, i) => i !== idx))}
               allCommands={allCommands}
               onSend={handleSend}
               onCancel={() => requestCancelRun("user_cancel")}
@@ -2266,6 +2398,8 @@ export default function App() {
               mcpStatuses={(dashboard?.mcp_servers as McpServerStatusItem[]) || []}
               executionMode={executionMode}
               onSelectExecutionMode={handleSelectExecutionMode}
+              targetAgent={targetAgent}
+              onSelectTargetAgent={handleSelectTargetAgent}
               onOpenWorkspaceModal={() => setWsModal({ open: true, mode: "attach" })}
               onSwitchTab={setActiveTab}
               onOpenFileLink={handleOpenFileLink}

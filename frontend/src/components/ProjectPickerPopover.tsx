@@ -157,7 +157,7 @@ export const ProjectPickerPopover: React.FC<ProjectPickerPopoverProps> = ({
         onClick={() => setOpen((v) => !v)}
         className={
           isHeader
-            ? `btn-press inline-flex h-8 max-w-[200px] items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] font-medium transition-colors ${
+            ? `btn-press inline-flex h-8 min-w-0 max-w-[130px] shrink items-center gap-1.5 whitespace-nowrap rounded-lg border px-2 text-[12.5px] font-medium transition-colors @min-[560px]/header:max-w-[180px] @min-[560px]/header:px-2.5 @min-[760px]/header:max-w-[220px] ${
                 open
                   ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]"
                   : "border-[var(--border-strong)] bg-[var(--bg-rail)] text-[var(--ink)] hover:bg-[var(--bg-subtle)]"

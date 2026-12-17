@@ -57,6 +57,9 @@ class ResearchRunState(BaseModel):
     active_writing_norm: Optional[str] = Field(default=None, description="PaperWriter 当前锁定的主写作规范 Skill ID")
     secondary_writing_norm: Optional[str] = Field(default=None, description="混合型论文可选叠加的副写作规范 Skill ID")
     loaded_writing_sections: list[str] = Field(default_factory=list, description="PaperWriter 已按需读取的章节参考细则清单")
+    active_review_mode: Optional[str] = Field(default=None, description="Reviewer 当前锁定的审查模式（self_audit / peer_review）")
+    loaded_review_rules: list[str] = Field(default_factory=list, description="Reviewer 已按需读取的审查规则模块清单")
+    review_report_paths: list[str] = Field(default_factory=list, description="Reviewer 独立落盘的审稿报告路径列表")
     active_agent_name: Optional[str] = Field(default=None, description="当前会话最近活跃专家名（用于多轮续跑保持 handoff 上下文）")
     literature_citations: list[str] = Field(default_factory=list)
 
@@ -83,6 +86,10 @@ class ResearchRunState(BaseModel):
     execution_mode: Literal["standard", "plan", "goal"] = Field(
         default="standard",
         description="执行模式：standard（标准）/ plan（计划模式）/ goal（目标模式）",
+    )
+    target_agent: str = Field(
+        default="auto",
+        description="用户可选指定的起始执行专员（auto 表示由 Coordinator 自主调度）",
     )
     budget_summary: Optional[dict[str, Any]] = Field(
         default=None,
@@ -141,6 +148,9 @@ class ResearchRunState(BaseModel):
         self.active_writing_norm = None
         self.secondary_writing_norm = None
         self.loaded_writing_sections = []
+        self.active_review_mode = None
+        self.loaded_review_rules = []
+        self.review_report_paths = []
         self.active_agent_name = None
         self.literature_citations = []
         self.debug_round = 0
@@ -173,12 +183,20 @@ class ResearchRunState(BaseModel):
             self.loaded_writing_sections = [str(s) for s in summary["loaded_writing_sections"] if s]
         if isinstance(summary.get("loaded_nature_figure_refs"), list):
             self.loaded_nature_figure_refs = [str(s) for s in summary["loaded_nature_figure_refs"] if s]
+        if summary.get("active_review_mode"):
+            self.active_review_mode = str(summary["active_review_mode"])
+        if isinstance(summary.get("loaded_review_rules"), list):
+            self.loaded_review_rules = [str(s) for s in summary["loaded_review_rules"] if s]
+        if isinstance(summary.get("review_report_paths"), list):
+            self.review_report_paths = [str(p) for p in summary["review_report_paths"] if p]
         if summary.get("active_agent_name"):
             self.active_agent_name = str(summary["active_agent_name"])
         if isinstance(summary.get("enabled_mcps"), list):
             self.enabled_mcps = [str(m) for m in summary["enabled_mcps"] if m]
         if summary.get("execution_mode") in ("standard", "plan", "goal"):
             self.execution_mode = summary["execution_mode"]
+        if summary.get("target_agent"):
+            self.target_agent = str(summary["target_agent"])
         if isinstance(summary.get("budget_summary"), dict):
             self.budget_summary = dict(summary["budget_summary"])
 
@@ -214,11 +232,15 @@ class ResearchRunState(BaseModel):
             "secondary_writing_norm": self.secondary_writing_norm,
             "loaded_writing_sections": list(self.loaded_writing_sections),
             "loaded_nature_figure_refs": list(self.loaded_nature_figure_refs),
+            "active_review_mode": self.active_review_mode,
+            "loaded_review_rules": list(self.loaded_review_rules),
+            "review_report_paths": list(self.review_report_paths),
             "citation_count": len(self.literature_citations),
             "stage_history": self.stage_history,
             "task_steps": list(self.task_steps),
             "enabled_mcps": list(self.enabled_mcps),
             "execution_mode": self.execution_mode,
+            "target_agent": self.target_agent,
             "budget_summary": dict(self.budget_summary) if isinstance(self.budget_summary, dict) else None,
         }
 

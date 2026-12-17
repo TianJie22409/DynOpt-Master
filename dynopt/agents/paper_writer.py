@@ -19,6 +19,7 @@ from dynopt.tools.academic import (
 )
 from dynopt.tools.conventions import load_math_convention_section
 from dynopt.tools.document import read_document_file
+from dynopt.tools.elsevier import make_fetch_elsevier_article_tool, search_elsevier_literature
 from dynopt.tools.interaction import ask_user_options
 from dynopt.tools.local_files import list_local_directory, read_local_file
 from dynopt.tools.paper import (
@@ -131,6 +132,8 @@ def build_paper_writer_agent(
             web_search,
             fetch_webpage,
             download_and_ingest_arxiv,
+            search_elsevier_literature,
+            make_fetch_elsevier_article_tool(pol),
             export_rag_bibtex,
             verify_citation_doi,
             append_verified_bibtex,

@@ -34,10 +34,10 @@ def extract_document_content(
     end_page: int = 10,
     max_chars: int = 12000,
 ) -> dict[str, Any]:
-    """读取 PDF / Word(.docx) / Excel(.xlsx) / CSV / 文本文件内容并返回结构化摘要（支持本机跨目录只读）。"""
+    """读取 PDF / Word(.docx) / PowerPoint(.pptx) / Excel(.xlsx) / CSV / 文本文件内容并返回结构化摘要（支持本机跨目录只读）。"""
     target = _resolve_readable_doc(file_path)
     ext = target.suffix.lower()
-    if ext in (".pdf", ".docx", ".xlsx", ".csv", ".tsv"):
+    if ext in (".pdf", ".docx", ".pptx", ".xlsx", ".csv", ".tsv"):
         return read_local_file_content(
             str(target),
             start_page=start_page,
@@ -45,6 +45,11 @@ def extract_document_content(
             max_chars=max_chars,
         )
     limit = max(500, min(40000, int(max_chars)))
+    sample = target.read_bytes()[:2048]
+    if b"\x00" in sample:
+        raise ValueError(
+            f"`{target.name}` 为非文本二进制文件，暂不支持直接文本读取（支持 PDF、Word .docx、PowerPoint .pptx、Excel .xlsx、CSV/TSV 及常见文本/代码文件）。"
+        )
     text = target.read_text(encoding="utf-8", errors="replace")
     return {
         "status": "ok",
