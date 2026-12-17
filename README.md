@@ -71,14 +71,6 @@
 ┃   └── 自动化回归套件      ──▶ tests/ (216 项零 Token 单元测试，含内核解耦与安全边界守卫)
 ```
 
-### 六大 Harness 工程支柱
-
-1. **模型无关适配（Model-Agnostic Adapter）**：统一屏蔽各厂商流式推理字段、JSON Schema 严格度与双协议差异，支持 MiniMax、DeepSeek、GLM、Gemini、Claude、OpenAI 及本地 Ollama。
-2. **运行驾驭与上下文治理（Execution & Context Harness）**：支持 Standard / Plan / Goal 执行模式、动态步数预算与上下文剪枝、按窗口自动压缩、单轮思考失控熔断、长耗时训练异步后台运行与完成后自动唤醒汇报、运行中 `after_turn` 无损指令并入及随时中止。
-3. **工具编排与渐进式技能（Tool & Skill Harness）**：按角色精准裁剪工具集，对 15 章数学约定、8 大类写作规范、Nature-Figure 绘图指南、4 层学术审稿规则与本地私有科研代码库采用按需渐进加载，并支持挂载本地 `.agents/skills`、按需外部科研 MCP 与外接 Agent 插件。
-4. **权限治理与科学护栏（Permission & Guardrail Harness）**：提供四档本地权限、跨目录只读敏感拦截（硬拦截 `.env`/私钥/数据库/系统凭据）、AST 白名单沙盒与输出数值溯源护栏。
-5. **确定性科学校验与自修复（Verification & Self-Repair）**：脱离模型主观自评，由纯 Python 校验器核验动力学残差、博弈鞍点、Itô 项、质量守恒、图件排版、LaTeX 引文配额与审稿五方一致性，失败即触发定向自修复。
-6. **可观测性与基准评测（Observability & Eval Harness）**：全程脱敏本地 JSONL 轨迹落盘，配套 60 题多领域科研基准与 216 项零 Token 自动化回归测试。
 
 ---
 
@@ -99,22 +91,12 @@
 | <img src="static/logos/agent-paper-writer.png" width="24" valign="middle" /> **PaperWriter** | 学术论文排版与引文治理 | `handoff` / 直连 | 14 类出版商官方 LaTeX 模板、8 类写作规范技能包、发布会原则防防御性写作、BibTeX 引文配额审计、离线编译与 arXiv 打包 |
 | <img src="static/logos/agent-reviewer.png" width="24" valign="middle" /> **Reviewer** | 学术审查与同行评议 | `handoff` / 直连 | 严格「审写分离 · 只出报告」：自稿投稿前五方真值内审与期刊/会议正式外审 Referee Report（4 层渐进规则 + L4 机械体检） |
 
----
 
-## 三、核心技术栈
 
-| 架构层级 | 核心技术与依赖 |
-| :--- | :--- |
-| **Harness 内核与编排** | `Python 3.11+` · `OpenAI Agents SDK` · `OpenAI API (Chat Completions / Responses)` · `Pydantic v2` · `pydantic-settings` · `MCP (stdio & Streamable HTTP)` |
-| **符号推演与科学计算** | `SymPy` · `NumPy` · `SciPy` · `PyTorch (CUDA)` · `Gymnasium` |
-| **文献检索与持久化** | `SQLite (WAL + FTS5/BM25)` · `Dense Embeddings + Rerank` · `PyMuPDF (fitz)` · `本地 JSONL Tracing` |
-| **科研绘图与学术排版** | `Matplotlib` · `python-pptx` · `lxml` · `Pillow` · `LaTeX / TeX Live` · `BibTeX` |
-| **Web 科研工作台** | `FastAPI` · `Uvicorn (SSE)` · `React 19` · `TypeScript 5.7` · `Vite 6` · `Tailwind CSS v4` · `Motion` · `KaTeX` · `CodeMirror 6` |
-| **桌面端与评测回归** | `Electron 35` · `electron-builder` · `pytest`（216 项零 Token 自动化回归测试） |
 
 ---
 
-## 四、核心研究内容与功能
+## 三、核心研究内容与功能
 
 ### 1. 领域底座、白盒模板与私有代码库
 - **统一数学约定（[`docs/MATH_CONVENTIONS.md`](docs/MATH_CONVENTIONS.md)）**：15 章完整覆盖连续最优控制 PMP、脉冲/混合切换与 QVI、零和/非零和微分博弈、PDE 边界控制与伴随、随机 Itô SHJB / FBSDE、平均场博弈 HJB-FPK、RL 控制、PINN/PIOL 神经算子与航天器轨道姿态动力学。
@@ -143,7 +125,7 @@
 
 ---
 
-## 五、目录结构
+## 四、目录结构
 
 ```text
 DynOpt-Master/
@@ -183,7 +165,7 @@ DynOpt-Master/
 
 ---
 
-## 六、快速开始
+## 五、快速开始
 
 ```bash
 # 1. 安装依赖（推荐 Python 3.11+，可选装 sciml / web / dev 分组）
@@ -208,6 +190,6 @@ Windows 桌面端打包详见 [`build_desktop.bat`](build_desktop.bat)，各模�
 
 ---
 
-## 七、参考项目
+## 六、参考项目
 
 - **[nature-skills](https://github.com/Yuan1z0825/nature-skills)**：本项目内置的 Nature-Figure 风格科研数据可视化规范、分层按需加载参考体系与出图质量校验脚本参考并致谢自该项目。
