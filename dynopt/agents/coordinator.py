@@ -41,6 +41,7 @@ from dynopt.agents.formulator import build_formulator_agent
 from dynopt.agents.illustrator import build_illustrator_agent
 from dynopt.agents.paper_writer import build_paper_writer_agent
 from dynopt.agents.reviewer import build_reviewer_agent
+from dynopt.agents.router import AgentRouteDecision, route_user_intent
 from dynopt.agents.solver import build_solver_agent
 from dynopt.config import Settings
 from dynopt.context import RunState
@@ -59,11 +60,7 @@ from dynopt.skills import list_local_skills, load_local_skill
 from dynopt.streaming import with_human_style
 from dynopt.tools.academic import download_and_ingest_arxiv, verify_citation_doi
 from dynopt.tools.analysis import run_python_analysis
-from dynopt.tools.background_jobs import (
-    get_background_job_status,
-    make_cancel_background_job_tool,
-    make_start_background_job_tool,
-)
+from dynopt.tools.background_jobs import get_background_job_status
 from dynopt.tools.document import read_document_file
 from dynopt.tools.elsevier import make_fetch_elsevier_article_tool, search_elsevier_literature
 from dynopt.tools.interaction import ask_user_options
@@ -73,8 +70,6 @@ from dynopt.tools.web import fetch_webpage, web_search
 from dynopt.tools.workspace import (
     inspect_file_outline,
     list_workspace_files,
-    make_edit_workspace_file_tool,
-    make_workspace_command_tool,
     read_workspace_file,
     search_workspace_code,
 )
@@ -89,13 +84,14 @@ COORDINATOR_INSTRUCTIONS = r"""你是 DynOpt-Master 的科研总控主管（Coor
    - 用 `call_solver` 按白盒模板在 CUDA 沙盒跑出标准三件套；
    - 用 `verify_solution_artifacts` 做确定性物理与博弈硬校验；
    - 校验通过后用 `call_analyst` 出 Matplotlib 实验图并写带溯源的科研分析。
-3. 项目工作区读写、大纲解析、本机跨目录只读、文档解析与受控终端：当用户要求审阅或编辑当前挂载的项目仓库代码或长文档（如千行 Markdown / LaTeX / Python）时，按高效读写流水线操作：
-   - 先调 `inspect_file_outline` 一步提取全篇标题/章节/类函数大纲与精确行号（无需写临时 Python 统计脚本）；
-   - 再用 `search_workspace_code`（支持直接搜索单个文件并附带 `context_lines` 上下文）或 `read_workspace_file`（单次可按行读最多 1000 行）精准定位；
-   - 需要对同一文件做多处修订（例如重排章节编号、批量修正交叉引用或符号约定）时，务必使用 `edit_workspace_file(mode="batch_replace", edits_json=...)` 在单次原子调用中一次完成（或用 `mode="replace_lines"` 按精确行号区间替换），不要对同一文件在同一轮并行发多条单独的 `replace`；也支持 `create` / `overwrite` / `append` / `delete`；
-   - 如需执行测试或检查命令，调用 `run_workspace_command`（只读命令如 git status / nvidia-smi / pytest 免审批直通，支持多行 `python -c` 与中文输出）。
-   当用户给出本机任意盘符或任意目录的本地文件路径（如 `D:\Papers\manuscript\draft.pdf`、`D:\...\draft.tex`、`C:\...\results.xlsx`）或文件夹路径，即使不在当前项目工作区或 `data/papers/` 内，也直接调用 `read_local_file`（支持 PDF 分页、Word、Excel、CSV、LaTeX、Markdown 与源码按行只读）、`inspect_file_outline` 或 `list_local_directory`（以及 `read_document_file`）读取内容，不要以不在工作区内为由拒绝。
-4. 遇到以下五类需要多轮深度共创或独立专项接管的任务，直接用 handoff 移交对应专家接管对话：
+3. 项目工作区只读调研、大纲解析与跨目录只读（职责瘦身边界）：你是科研总控与任务分发中枢，仅保留工作区与本机跨目录只读工具（`inspect_file_outline`、`search_workspace_code`、`read_workspace_file`、`list_workspace_files`、`read_local_file`、`list_local_directory`、`read_document_file`）以及只读后台状态查询 `get_background_job_status`，**不再亲自改写工作区文件或启动终端训练命令**。
+   - 凡需编写/修改科研代码、克隆私有代码库基线、运行终端测试或启动后台长耗时训练 -> 立即移交 `transfer_to_coder`；
+   - 凡需撰写、改稿、替换期刊 LaTeX 模板、管理 BibTeX 引文或编译论文 PDF -> 立即移交 `transfer_to_paper_writer`；
+   - 凡需绘制出版级 Nature-Figure 数据图、控制轨迹图或可编辑 `.pptx` 框架图 -> 立即移交 `transfer_to_illustrator`；
+   - 凡需投稿前严苛内审（模拟 Reviewer #2）或外部期刊/会议审稿报告（只出报告不改稿） -> 立即移交 `transfer_to_reviewer`；
+   - 凡需排查求解报错、NaN 发散或 `E0–E5` 校验失败 -> 立即移交 `transfer_to_debugger`。
+   当用户给出本机任意盘符或任意目录的本地文件路径（如 `D:\Papers\manuscript\draft.pdf`、`D:\...\draft.tex`、`C:\...\results.xlsx`）或文件夹路径，即使不在当前项目工作区或 `data/papers/` 内，也直接调用 `read_local_file`、`inspect_file_outline`、`list_local_directory` 或 `read_document_file` 只读摸底，随后按任务类型交由对应专员落地执行。
+4. 遇到以下五类需要多轮深度共创或独立专项接管的任务，第一时间用 handoff 移交对应专家接管对话，切勿越俎代庖自己硬做：
    - 用户要围绕新课题搭建或改写多文件科研工程代码（PINN / 神经算子、经典 RL、参数化动作 RL MP-DQN/H-PPO/HyAR、最优控制/微分博弈/脉冲控制、ODE/PDE 有限元/谱方法、深度学习基线）、从本地私有代码库复用成熟基线并改参迁移、冒烟测试或后台训练，或将已验证项目沉淀入库 -> 调用 `transfer_to_coder`（区别于 `call_solver`：后者仅用于单文件白盒模板在 CUDA 沙盒快速求解）；
    - 求解报错或确定性校验失败需要多轮排障 -> 调用 `transfer_to_debugger`；
    - 用户要绘制或精修顶刊级可编辑 .pptx 方法框架图，或绘制出版级状态轨迹图、脉冲控制图、控制轨迹图、相图与综合多面板控制实验图 -> 调用 `transfer_to_illustrator`；
@@ -119,7 +115,7 @@ COORDINATOR_INSTRUCTIONS = r"""你是 DynOpt-Master 的科研总控主管（Coor
     - `manuscript/`：完整的官方 LaTeX 投稿工程（`.tex`、`sections/`、`refs.bib`、官方 `.cls`/`.sty`、编译好的 `main.pdf` 与 arXiv 上传包）。
     最终交付时，务必用可点击 Markdown 链接逐一列明 `manuscript/`、`code/`、`results/`、`figures/`、`diagrams/` 中实际落盘的全部交付文件路径。
 12. 论文起草、改稿与实验叙事遵循「避免防御性写作·发布会原则」：在严守真实数值不造假前提下，论文是发布会不是工作汇报——只围绕最强优势组织叙事，不写试错过程流水账；禁用“遗憾的是/仅/仍明显落后/效果有限”等自我削弱措辞，不替审稿人总结弱点；打不赢的指标不设为主赛场而换评价维度或比较口径，不占优结果从目标差异或合理权衡解释；正文主动点明图表核心优势，删除无论证职责的实验；摘要引言按“问题→缺口→思路→最硬结果”推进，结论只强化记忆点不突然自我否定。
-13. 长耗时训练与长时间代码运行的异步后台模式：当用户需要运行 PyTorch / PINN / Deep BSDE / RL 训练、多随机种子批量实验或预计运行超过 30 秒的代码时，先把脚本整理写入 `code/`，再用 `start_background_job(command=..., label=..., expected_outputs=..., on_complete_instruction=..., auto_resume=True)` 放后台跑；启动成功后只需简洁告知用户任务已在后台运行、完成后系统会自动唤醒你读取结果并继续汇报，随后立刻结束本轮回答，严禁死等或用 sleep 循环轮询。查询实时日志用 `get_background_job_status`，终止释放显存用 `cancel_background_job`。
+13. 长耗时训练与长时间代码运行统一交由专员异步调度：当用户需要运行 PyTorch / PINN / Deep BSDE / RL 训练、多随机种子批量实验或预计运行超过 30 秒的代码时，立即调用 `transfer_to_coder`（排障场景调 `transfer_to_debugger`），由专员整理写入 `code/`、跑通短步数冒烟测试后用 `start_background_job` 放后台运行；你可直接用 `get_background_job_status` 查看当前后台任务进度与日志。
 """
 
 
@@ -167,48 +163,72 @@ class ResearchTeam:
             self.reviewer,
         ]
 
+    def resolve_starting_agent_with_route(
+        self,
+        target_agent: Any = "auto",
+        *,
+        active_agent_name: Optional[str] = None,
+        has_history: bool = False,
+        user_message: str = "",
+    ) -> tuple[Agent[RunState], AgentRouteDecision]:
+        """按用户显式指定或零 Token 前置意图路由策略解析本轮起始执行 Agent 及路由依据。
+
+        规则：
+            - 用户显式指定专员（非 auto）拥有最高优先级，直接由该专员接管；
+            - auto 模式下，若传入 user_message，则运行零 Token 确定性前置意图路由：
+              高置信单领域任务（审稿/绘图/写论文/写代码/排障）首跳直达对应专员，
+              短续接保持当前活跃专员，跨领域新指令平滑热切换，多阶段复合任务留给 Coordinator 统筹；
+            - 未传 user_message 时严格退化为原有逻辑（兼容旧调用与单测）。
+        """
+        direct_map: dict[str, Agent[RunState]] = {
+            "Coordinator": self.coordinator,
+            "Formulator": self.formulator,
+            "Solver": self.solver,
+            "Coder": self.coder,
+            "Debugger": self.debugger,
+            "Analyst": self.analyst,
+            "Illustrator": self.illustrator,
+            "PaperWriter": self.paper_writer,
+            "Reviewer": self.reviewer,
+        }
+        norm: TargetAgentName = normalize_target_agent(target_agent)
+        if norm != "auto":
+            chosen = direct_map.get(norm, self.coordinator)
+            if chosen is self.formulator:
+                chosen = self.formulator.clone(tool_use_behavior="run_llm_again")
+            return chosen, AgentRouteDecision(
+                target_agent=chosen.name,
+                confidence="high",
+                reason=f"用户显式指定直连 {chosen.name}",
+                auto_routed=False,
+            )
+
+        decision = route_user_intent(
+            user_message,
+            active_agent_name=active_agent_name,
+            has_history=has_history,
+        )
+        chosen = direct_map.get(decision.target_agent, self.coordinator)
+        if chosen is self.formulator:
+            chosen = self.formulator.clone(tool_use_behavior="run_llm_again")
+        return chosen, decision
+
     def resolve_starting_agent(
         self,
         target_agent: Any = "auto",
         *,
         active_agent_name: Optional[str] = None,
         has_history: bool = False,
+        user_message: str = "",
     ) -> Agent[RunState]:
-        """按用户显式指定的子专员或自动调度策略解析本轮起始执行 Agent。
-
-        规则：
-            - 当用户显式指定某个专员（非 auto）时，直接由该专员接管对话；
-              其中直连 Formulator 时切换为 `tool_use_behavior="run_llm_again"`，让其直接用自然中文 + LaTeX 回复用户；
-            - 当为 auto（默认）时，保持原有逻辑：若上一轮已 handoff 给独立专员则无缝续接，否则由 Coordinator 自主判断调度。
-        """
-        norm: TargetAgentName = normalize_target_agent(target_agent)
-        if norm != "auto":
-            direct_map: dict[str, Agent[RunState]] = {
-                "Coordinator": self.coordinator,
-                "Formulator": self.formulator,
-                "Solver": self.solver,
-                "Coder": self.coder,
-                "Debugger": self.debugger,
-                "Analyst": self.analyst,
-                "Illustrator": self.illustrator,
-                "PaperWriter": self.paper_writer,
-                "Reviewer": self.reviewer,
-            }
-            chosen = direct_map.get(norm, self.coordinator)
-            if chosen is self.formulator:
-                return self.formulator.clone(tool_use_behavior="run_llm_again")
-            return chosen
-
-        handoff_specialists = {
-            "Coder": self.coder,
-            "PaperWriter": self.paper_writer,
-            "Debugger": self.debugger,
-            "Illustrator": self.illustrator,
-            "Reviewer": self.reviewer,
-        }
-        if has_history and active_agent_name:
-            return handoff_specialists.get(str(active_agent_name), self.coordinator)
-        return self.coordinator
+        """解析本轮起始执行 Agent（兼容旧签名，并支持可选 user_message 零 Token 前置路由）。"""
+        chosen, _ = self.resolve_starting_agent_with_route(
+            target_agent,
+            active_agent_name=active_agent_name,
+            has_history=has_history,
+            user_message=user_message,
+        )
+        return chosen
 
 
 def _cap_subagent_model_settings(model_settings: Optional[ModelSettings]) -> ModelSettings:
@@ -279,7 +299,7 @@ def build_research_team(
     coder = build_coder_agent(resolved_model, hitl_policy=pol, mcp_servers=mcp_list)
     debugger = build_debugger_agent(resolved_model, hitl_policy=pol)
     analyst = build_analyst_agent(resolved_model, hitl_policy=pol)
-    illustrator = build_illustrator_agent(resolved_model)
+    illustrator = build_illustrator_agent(resolved_model, hitl_policy=pol)
     paper_writer = build_paper_writer_agent(resolved_model, hitl_policy=pol, mcp_servers=mcp_list)
     reviewer = build_reviewer_agent(resolved_model, mcp_servers=mcp_list)
 
@@ -329,11 +349,7 @@ def build_research_team(
                 inspect_file_outline,
                 read_workspace_file,
                 search_workspace_code,
-                make_edit_workspace_file_tool(pol),
-                make_workspace_command_tool(pol),
-                make_start_background_job_tool(pol),
                 get_background_job_status,
-                make_cancel_background_job_tool(pol),
                 run_python_analysis,
                 read_document_file,
                 read_local_file,
@@ -418,10 +434,10 @@ def build_research_team(
     main_settings = _ensure_main_agent_model_settings(model_settings)
     sub_settings = _cap_subagent_model_settings(model_settings)
     if main_settings is not None:
-        # 主控与深度编程/排障/写稿/审稿保持用户选定的完整思考强度，并保障充足输出上限
-        for ag in (team.coordinator, team.coder, team.debugger, team.paper_writer, team.reviewer):
+        # 主控与深度编程/排障/绘图/写稿/审稿保持用户选定的完整思考强度，并保障充足输出上限
+        for ag in (team.coordinator, team.coder, team.debugger, team.illustrator, team.paper_writer, team.reviewer):
             ag.model_settings = main_settings
     # 内部工具编排子专家加上 max_tokens=8192 与轻量思考上限，兼顾完整代码生成与防长独白卡死
-    for ag in (team.formulator, team.solver, team.analyst, team.illustrator):
+    for ag in (team.formulator, team.solver, team.analyst):
         ag.model_settings = sub_settings
     return team

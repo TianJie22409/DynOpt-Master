@@ -1046,6 +1046,19 @@ async def stream_agent_turn(
             metadata={"steps": [dict(s) for s in run_state.task_steps]},
         )
 
+    def _snapshot_partial_input_list(cur_streamed: Any = None) -> list[Any]:
+        """打断或异常中断时提取并清洗当前已完成的对话/工具历史，绝不残留悬空 tool_call 或孤立推理块。"""
+        raw_items: list[Any] = []
+        if cur_streamed is not None:
+            try:
+                raw_items = list(cur_streamed.to_input_list())
+            except Exception:
+                raw_items = []
+        if not raw_items:
+            raw_items = list(last_known_history)
+        cleaned = _strip_trailing_orphan_reasoning(_strip_orphan_tool_calls(raw_items))
+        return list(cleaned)
+
     def _ensure_continuable_history(hist: list[Any], nudge_text: str) -> list[Any]:
         """若历史末尾为普通 assistant 文本消息，补一条轻量续接消息，避免部分接口拒绝以 assistant 结尾的请求。"""
         out = list(hist)
@@ -1155,6 +1168,7 @@ async def stream_agent_turn(
                 metadata={
                     "partial_content": "".join(full_clean_parts).strip(),
                     "run_state_summary": run_state.compact_summary(),
+                    "input_list": _snapshot_partial_input_list(None),
                 },
             )
             return
@@ -1728,6 +1742,7 @@ async def stream_agent_turn(
                     metadata={
                         "partial_content": "".join(full_clean_parts).strip(),
                         "run_state_summary": run_state.compact_summary(),
+                        "input_list": _snapshot_partial_input_list(streamed),
                     },
                 )
                 return
@@ -2460,6 +2475,7 @@ async def stream_agent_turn(
                 agent_name=active_agent.name,
                 stage=run_state.current_stage,
                 content=f"{type(exc).__name__}: {exc}",
+                metadata={"input_list": _snapshot_partial_input_list(streamed)},
             )
             break
         finally:
@@ -2915,6 +2931,7 @@ async def stream_agent_turn(
                     metadata={
                         "partial_content": "".join(full_clean_parts).strip(),
                         "run_state_summary": run_state.compact_summary(),
+                        "input_list": _snapshot_partial_input_list(synth_streamed),
                     },
                 )
                 return

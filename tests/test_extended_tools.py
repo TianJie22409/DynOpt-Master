@@ -298,14 +298,20 @@ def test_academic_helpers_and_team_tool_registration() -> None:
         "inspect_file_outline",
         "read_workspace_file",
         "search_workspace_code",
-        "edit_workspace_file",
-        "run_workspace_command",
         "run_python_analysis",
         "read_document_file",
         "read_local_file",
         "list_local_directory",
     ):
         assert required in coord_tools, f"Coordinator missing {required}"
+
+    # 总控瘦身边界：写文件与终端命令由专员（Coder / PaperWriter / Debugger / Illustrator）独占
+    assert "edit_workspace_file" not in coord_tools
+    assert "run_workspace_command" not in coord_tools
+    for exec_ag in (team.coder, team.paper_writer, team.debugger, team.illustrator):
+        exec_tools = {t.name for t in exec_ag.tools if isinstance(t, FunctionTool)}
+        assert "edit_workspace_file" in exec_tools, f"{exec_ag.name} missing edit_workspace_file"
+        assert "run_workspace_command" in exec_tools, f"{exec_ag.name} missing run_workspace_command"
 
     for ag in (team.paper_writer, team.analyst, team.illustrator, team.debugger, team.formulator):
         ag_tools = {t.name for t in ag.tools if isinstance(t, FunctionTool)}

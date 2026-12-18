@@ -75,7 +75,10 @@ export const ProjectPickerPopover: React.FC<ProjectPickerPopoverProps> = ({
         const tb = b.pinned_at || "";
         if (ta !== tb) return tb.localeCompare(ta);
       }
-      return 0;
+      const ca = a.created_at || "";
+      const cb = b.created_at || "";
+      if (ca !== cb) return ca.localeCompare(cb);
+      return a.workspace_id.localeCompare(b.workspace_id);
     });
   }, [workspaces, query]);
 

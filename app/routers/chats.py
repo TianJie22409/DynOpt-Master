@@ -92,6 +92,11 @@ class StreamTurnBody(BaseModel):
     reasoning_effort: Optional[str] = Field(default=None, description="可选覆盖本次对话的思考强度（按模型官方支持档位）")
     context_window: Optional[int] = Field(default=None, description="可选覆盖本次对话的上下文窗口（支持整数或 '128K'/'1M'）")
     permission_mode: Optional[str] = Field(default=None, description="可选指定本次对话的项目本地权限档位（默认跟随当前活动工作区配置）")
+    workspace_id: Optional[str] = Field(
+        default=None,
+        max_length=64,
+        description="仅空白新对话首轮发送时可选指定目标项目工作区 ID；已有消息的旧对话严格锁死原目录并忽略此字段",
+    )
     enabled_mcps: list[str] = Field(
         default_factory=list,
         description="本次显式开启的外部科研 MCP 检索源（academic_mcp / elsevier_research / arxiv_research / lacuna_research）；空列表表示仅查本地文献库",
@@ -178,6 +183,381 @@ def _finalize_task_steps(
     return cleaned, changed
 
 
+_INTERRUPTION_MARKER = "本对话上一轮在执行中途被打断"
+_SYSTEM_USER_PREFIXES = (
+    "【系统",
+    "[历史科研对话安全压缩摘要]",
+    "【自动续跑",
+)
+
+
+def resolve_workspace_for_chat(
+    app: Any,
+    user_id: str,
+    chat_workspace_id: Optional[str] = None,
+    *,
+    chat_workspace_root: Optional[str] = None,
+    locked: bool = False,
+) -> dict[str, Any]:
+    """严格按会话自身锁定的项目工作区/物理路径解析执行目录，彻底杜绝跨目录串写。
+
+    优先级：
+        1. 会话绑定的 `chat_workspace_id`（若对应目录仍存在）；
+        2. 会话锁定的 `chat_workspace_root` 物理路径（即使工作区曾被卸载，只要原目录仍在磁盘上就锁死原目录执行，
+           若用户已重新挂载同一目录则自动命中挂载记录）；
+        3. 若 `locked=True` 且原目录已不存在，明确报错拦截，绝不静默滑落到其他无关激活目录；
+        4. 仅当会话从未绑定任何目录（`locked=False`）时，回退当前激活项目目录。
+    """
+    db = app.state.db
+    clean_ws = str(chat_workspace_id or "").strip()
+    clean_root = str(chat_workspace_root or "").strip()
+
+    if clean_ws:
+        bound = db.get_workspace(user_id, clean_ws)
+        if bound is not None:
+            bound_root = str(bound.get("root_path") or "").strip()
+            if bound_root and Path(bound_root).is_dir():
+                return bound
+            if locked and not clean_root:
+                raise ValueError(
+                    f"本会话锁定的原项目目录不存在或已被移动：{bound_root or clean_ws}。"
+                    "为防止串写到其他项目，已拦截本次执行。"
+                )
+
+    if clean_root:
+        root_path = Path(clean_root).expanduser()
+        if root_path.is_dir():
+            resolved_str = str(root_path.resolve())
+            matched = db.find_workspace_by_root(user_id, resolved_str)
+            if matched is not None:
+                return matched
+            default_mode = db.get_default_permission_mode(user_id)
+            return {
+                "workspace_id": None,
+                "user_id": user_id,
+                "name": root_path.name or resolved_str,
+                "root_path": resolved_str,
+                "is_active": False,
+                "is_pinned": False,
+                "pinned_at": None,
+                "permission_mode": None,
+                "effective_permission_mode": default_mode,
+                "permission_source": "settings",
+                "default_permission_mode": default_mode,
+            }
+        if locked:
+            raise ValueError(
+                f"本会话锁定的原项目目录不存在或已被移动：{clean_root}。"
+                "为防止串写到其他项目，已拦截本次执行。"
+            )
+
+    if locked and clean_ws:
+        raise ValueError(
+            "本会话原绑定的项目目录已从工作区移除且缺少物理路径记录，无法安全落盘。"
+            "请先重新挂载原项目目录，或新建一个对话。"
+        )
+
+    return ensure_active_workspace_for_app(app, user_id)
+
+
+def _extract_history_text(item: Any) -> str:
+    if not isinstance(item, dict):
+        return ""
+    content = item.get("content")
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        parts: list[str] = []
+        for seg in content:
+            if isinstance(seg, dict) and seg.get("type") in ("input_text", "text", "output_text"):
+                txt = str(seg.get("text") or "").strip()
+                if txt:
+                    parts.append(txt)
+            elif isinstance(seg, str) and seg.strip():
+                parts.append(seg.strip())
+        return "\n".join(parts).strip()
+    return ""
+
+
+def _is_system_injected_user_text(text: str) -> bool:
+    s = (text or "").strip()
+    return any(s.startswith(pref) for pref in _SYSTEM_USER_PREFIXES)
+
+
+def _user_prompt_matches_history_text(db_prompt: str, hist_text: str) -> bool:
+    u = " ".join((db_prompt or "").split())
+    h = " ".join((hist_text or "").split())
+    if not u or not h:
+        return False
+    if u == h:
+        return True
+    probe = u[:80]
+    if len(probe) >= 4 and probe in h:
+        return True
+    if u.startswith("/skill "):
+        rest = u[len("/skill ") :].strip().split(maxsplit=1)
+        if len(rest) == 2 and rest[1][:60] in h:
+            return True
+    return False
+
+
+def _format_interrupted_assistant_note(
+    *,
+    partial_text: str = "",
+    tool_events: Optional[list[dict[str, str]]] = None,
+    interrupt_reason: str = "user_cancel",
+) -> str:
+    """构造结构紧凑且防串台的打断断点说明，确保下一轮喊「继续」严格承接本会话未完成任务。"""
+    reason_zh = {
+        "user_cancel": "用户手动打断取消",
+        "steer_interrupt": "用户打断以插入新指令",
+        "client_disconnected": "连接断开或页面刷新中断",
+        "error": "执行异常中断",
+        "crash_recovery": "服务重启或异常中断后自愈恢复",
+    }.get(interrupt_reason, "执行中途被打断")
+    lines: list[str] = [f"[{_INTERRUPTION_MARKER}（原因：{reason_zh}），以下为打断前本会话已保留的上下文与进展]"]
+
+    events = list(tool_events or [])
+    if events:
+        lines.append("本轮打断前已执行的工具与文件线索：")
+        for ev in events[-10:]:
+            t_name = str(ev.get("tool") or "").strip() or "tool"
+            t_args = str(ev.get("args") or "").strip()[:140].replace("\n", " ")
+            t_res = str(ev.get("result") or "").strip()[:160].replace("\n", " ")
+            entry = f"- {t_name}({t_args})" if t_args else f"- {t_name}"
+            if t_res:
+                entry += f" -> {t_res}"
+            lines.append(entry)
+
+    clean_partial = (partial_text or "").strip()
+    if clean_partial:
+        lines.append("本轮打断前已输出内容：")
+        lines.append(clean_partial[:2200])
+
+    lines.append(
+        "（系统约束：若用户接下来发送「继续」，请严格承接本对话上述未完成任务与本会话绑定的工作区文件继续推进，"
+        "切勿去猜测或交付工作区中属于其他无关对话的文件。）"
+    )
+    return "\n".join(lines)
+
+
+def build_interrupted_turn_history(
+    base_history: list[Any],
+    user_message: str,
+    *,
+    partial_history: Optional[list[Any]] = None,
+    partial_text: str = "",
+    tool_events: Optional[list[dict[str, str]]] = None,
+    interrupt_reason: str = "user_cancel",
+) -> list[Any]:
+    """在打断/取消/断连/异常时构造可安全落盘的完整历史，绝不丢弃当前轮的用户意图与已做进度。"""
+    base = list(base_history or [])
+    note = _format_interrupted_assistant_note(
+        partial_text=partial_text,
+        tool_events=tool_events,
+        interrupt_reason=interrupt_reason,
+    )
+    if isinstance(partial_history, list) and len(partial_history) > len(base):
+        out = list(partial_history)
+        # 若 partial_history 末尾已是带中断标记的 assistant，则不重复叠加
+        last_txt = _extract_history_text(out[-1]) if out else ""
+        if _INTERRUPTION_MARKER not in last_txt:
+            out.append({"role": "assistant", "content": note})
+        return out
+
+    clean_user = (user_message or "").strip()
+    if not clean_user:
+        return base
+    return base + [
+        {"role": "user", "content": clean_user},
+        {"role": "assistant", "content": note},
+    ]
+
+
+def _group_chat_items_into_turns(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """将单个会话的 chat_items 按 user_message 切分为有序对话轮次，严格仅限当前 chat_id。"""
+    turns: list[dict[str, Any]] = []
+    current: Optional[dict[str, Any]] = None
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        et = str(item.get("event_type") or "")
+        payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
+        if et == "user_message":
+            u_text = str(payload.get("content") or "").strip()
+            attached_files = payload.get("files") if isinstance(payload.get("files"), list) else []
+            if attached_files:
+                file_hints = [
+                    f"{f.get('filename') or f.get('file_id')} ({f.get('abs_path') or ''})".strip()
+                    for f in attached_files[:6]
+                    if isinstance(f, dict)
+                ]
+                if file_hints:
+                    u_text = f"{u_text}\n[随本条消息上传的文件：{'; '.join(file_hints)}]"
+            current = {
+                "seq": int(item.get("seq") or 0),
+                "content": u_text,
+                "raw_content": str(payload.get("content") or "").strip(),
+                "tool_events": [],
+                "assistant_texts": [],
+                "interrupted": False,
+                "errored": False,
+            }
+            turns.append(current)
+            continue
+
+        if current is None:
+            continue
+        if et == "tool_call":
+            meta = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else {}
+            current["tool_events"].append(
+                {
+                    "tool": str(payload.get("content") or "tool"),
+                    "args": str(meta.get("arguments") or "")[:160],
+                    "result": "",
+                }
+            )
+        elif et == "tool_result":
+            res_preview = str(payload.get("content") or "")[:180]
+            if current["tool_events"] and not current["tool_events"][-1]["result"]:
+                current["tool_events"][-1]["result"] = res_preview
+            else:
+                current["tool_events"].append({"tool": "tool_result", "args": "", "result": res_preview})
+        elif et == "assistant_message":
+            a_txt = str(payload.get("content") or "").strip()
+            if a_txt:
+                current["assistant_texts"].append(a_txt)
+            if payload.get("interrupted"):
+                current["interrupted"] = True
+        elif et == "cancelled":
+            current["interrupted"] = True
+        elif et == "error":
+            current["errored"] = True
+    return turns
+
+
+def reconcile_chat_history_from_items(
+    prev_history: list[Any],
+    prior_items: list[dict[str, Any]],
+) -> list[Any]:
+    """自愈核对：若本会话 chat_items 中存在未落入 history_json 的中断/崩溃尾部轮次，无损补回历史尾端。
+
+    设计保障：
+    - 严格仅使用当前会话的 prior_items，绝不触碰任何其他会话；
+    - 正常已完整落盘（含上下文压缩后）的会话零重复、原样返回 prev_history；
+    - 覆盖历史遗留中断会话、服务端硬重启崩溃、网络骤断导致 history_json 滞后等全部场景。
+    """
+    hist = list(prev_history or [])
+    turns = _group_chat_items_into_turns(prior_items or [])
+    if not turns:
+        return hist
+
+    # 1. history_json 完全为空但本会话已有历史轮次（典型首轮崩溃/中断）
+    if not hist:
+        recovered: list[Any] = []
+        for t in turns[-3:]:
+            if not t["content"]:
+                continue
+            partial = "\n\n".join(t["assistant_texts"]).strip()
+            is_unfin = bool(t["interrupted"] or t["errored"] or not partial)
+            if is_unfin:
+                recovered.append({"role": "user", "content": t["content"]})
+                recovered.append(
+                    {
+                        "role": "assistant",
+                        "content": _format_interrupted_assistant_note(
+                            partial_text=partial,
+                            tool_events=t["tool_events"],
+                            interrupt_reason="user_cancel" if t["interrupted"] else ("error" if t["errored"] else "crash_recovery"),
+                        ),
+                    }
+                )
+            else:
+                recovered.append({"role": "user", "content": t["content"]})
+                recovered.append({"role": "assistant", "content": partial[:3000]})
+        return recovered
+
+    # 2. history_json 非空：检查尾部是否存在尚未写入 history_json 的更新轮次
+    hist_user_texts = [
+        _extract_history_text(h)
+        for h in hist
+        if isinstance(h, dict) and h.get("role") == "user" and not _is_system_injected_user_text(_extract_history_text(h))
+    ]
+    has_compacted_summary = any(
+        isinstance(h, dict) and h.get("role") == "user" and _extract_history_text(h).startswith("[历史科研对话安全压缩摘要]")
+        for h in hist
+    )
+    last_hist_text = _extract_history_text(hist[-1]) if hist else ""
+    hist_already_has_interrupt_tail = _INTERRUPTION_MARKER in last_hist_text
+
+    # 从后往前定位最后一个已被 history_json 明确收录的轮次
+    last_matched_idx = -1
+    if hist_user_texts:
+        last_committed_user = hist_user_texts[-1]
+        for idx in range(len(turns) - 1, -1, -1):
+            if _user_prompt_matches_history_text(turns[idx]["raw_content"], last_committed_user):
+                last_matched_idx = idx
+                break
+        if last_matched_idx == -1:
+            for idx in range(len(turns) - 1, -1, -1):
+                if any(_user_prompt_matches_history_text(turns[idx]["raw_content"], ht) for ht in hist_user_texts):
+                    last_matched_idx = idx
+                    break
+
+    missing_turns: list[dict[str, Any]] = []
+    if last_matched_idx >= 0:
+        missing_turns = turns[last_matched_idx + 1 :]
+        # 若最后一条匹配文本相同（例如连续两次都喊「继续」），但最后一条是未完成中断且历史末尾尚未记入中断标记
+        if not missing_turns and last_matched_idx == len(turns) - 1:
+            tail_t = turns[-1]
+            tail_unfin = bool(tail_t["interrupted"] or tail_t["errored"] or not tail_t["assistant_texts"])
+            if tail_unfin and not hist_already_has_interrupt_tail:
+                # 若同文本在 turns 中出现次数大于在 hist_user_texts 中的次数，说明最后一次中断轮次未入库
+                same_in_turns = sum(
+                    1 for t in turns if _user_prompt_matches_history_text(t["raw_content"], tail_t["raw_content"])
+                )
+                same_in_hist = sum(
+                    1 for ht in hist_user_texts if _user_prompt_matches_history_text(tail_t["raw_content"], ht)
+                )
+                if same_in_turns > same_in_hist:
+                    missing_turns = [tail_t]
+    elif has_compacted_summary:
+        # 压缩后历史已将早期轮次折叠进摘要；仅补回末尾明确中断/未落盘的轮次
+        trailing: list[dict[str, Any]] = []
+        for t in reversed(turns):
+            if t["interrupted"] or t["errored"] or not t["assistant_texts"]:
+                trailing.append(t)
+            else:
+                break
+        if trailing and not hist_already_has_interrupt_tail:
+            missing_turns = list(reversed(trailing))
+
+    if not missing_turns:
+        return hist
+
+    out = list(hist)
+    for t in missing_turns[-3:]:
+        if not t["content"]:
+            continue
+        partial = "\n\n".join(t["assistant_texts"]).strip()
+        is_unfin = bool(t["interrupted"] or t["errored"] or not partial)
+        out.append({"role": "user", "content": t["content"]})
+        if is_unfin:
+            out.append(
+                {
+                    "role": "assistant",
+                    "content": _format_interrupted_assistant_note(
+                        partial_text=partial,
+                        tool_events=t["tool_events"],
+                        interrupt_reason="user_cancel" if t["interrupted"] else ("error" if t["errored"] else "crash_recovery"),
+                    ),
+                }
+            )
+        else:
+            out.append({"role": "assistant", "content": partial[:3000]})
+    return out
+
+
 @router.get("")
 def list_chats(request: Request, user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
     db = request.app.state.db
@@ -197,6 +577,7 @@ def create_chat(
 ) -> dict[str, Any]:
     db = request.app.state.db
     ws_id: Optional[str] = None
+    ws_root: Optional[str] = None
     if body.workspace_id is not None:
         clean_ws = body.workspace_id.strip()
         if clean_ws:
@@ -204,11 +585,21 @@ def create_chat(
             if found is None:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="目标项目目录不存在。")
             ws_id = clean_ws
+            ws_root = str(found.get("root_path") or "").strip() or None
     else:
-        active_ws = db.get_active_workspace(user["user_id"])
+        active_ws = ensure_active_workspace(request, user["user_id"])
         if active_ws is not None:
             ws_id = str(active_ws["workspace_id"])
-    chat = dict(db.create_chat(user["user_id"], title=body.title, mode=body.mode, workspace_id=ws_id))
+            ws_root = str(active_ws.get("root_path") or "").strip() or None
+    chat = dict(
+        db.create_chat(
+            user["user_id"],
+            title=body.title,
+            mode=body.mode,
+            workspace_id=ws_id,
+            workspace_root=ws_root,
+        )
+    )
     chat["is_running"] = False
     return {"status": "ok", "chat": chat}
 
@@ -236,7 +627,7 @@ def assign_chat_workspace(
     request: Request,
     user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """调整会话归属的项目目录（传 null/空串表示移出项目分组）。"""
+    """调整空白会话归属的项目目录；已有消息记录的旧对话严格锁定原目录并返回 409。"""
     db = request.app.state.db
     ws_id: Optional[str] = None
     if body.workspace_id and body.workspace_id.strip():
@@ -244,7 +635,10 @@ def assign_chat_workspace(
         if db.get_workspace(user["user_id"], clean_ws) is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="目标项目目录不存在。")
         ws_id = clean_ws
-    updated = db.set_chat_workspace(user["user_id"], chat_id, ws_id)
+    try:
+        updated = db.set_chat_workspace(user["user_id"], chat_id, ws_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     if updated is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="会话不存在。")
     updated["is_running"] = _is_chat_running(request, chat_id)
@@ -665,6 +1059,9 @@ async def run_kernel_stream_for_app(
     approval_handler: ApprovalHandler,
     *,
     image_paths: list[Path],
+    workspace_id: Optional[str] = None,
+    workspace_root: Optional[str] = None,
+    workspace_locked: bool = False,
     model_config_id: Optional[str] = None,
     model_selection: Optional[dict[str, Any]] = None,
     reasoning_effort: Optional[str] = None,
@@ -771,8 +1168,14 @@ async def run_kernel_stream_for_app(
     # 避免 1M 窗口模型堆积数十万字符工具噪音导致注意力发散和单轮思考剧增
     compact_cfg = CompactionConfig(max_chars=min(max(16_000, int(effective_ctx * 2.0)), 240_000))
 
-    # 绑定当前用户激活的项目工作区目录与本地权限档位（Request Review / Default / Auto / Turbo）
-    active_ws = ensure_active_workspace_for_app(app, user_id)
+    # 严格绑定当前会话锁定的项目工作区/物理路径（避免切换其他项目时跨对话串读写目录）
+    active_ws = resolve_workspace_for_chat(
+        app,
+        user_id,
+        workspace_id,
+        chat_workspace_root=workspace_root,
+        locked=workspace_locked or bool(workspace_id or workspace_root),
+    )
     effective_perm = normalize_permission_mode(
         permission_mode or active_ws.get("effective_permission_mode") or "default",
         allow_none=False,
@@ -800,11 +1203,20 @@ async def run_kernel_stream_for_app(
                 run_input: Any = list(history) + [user_item]
             else:
                 run_input = list(history) + [{"role": "user", "content": expanded_msg}] if history else expanded_msg
-            starting_agent = team.resolve_starting_agent(
-                eff_target_agent,
-                active_agent_name=run_state.active_agent_name,
-                has_history=bool(history),
-            )
+            route_decision = None
+            if hasattr(team, "resolve_starting_agent_with_route"):
+                starting_agent, route_decision = team.resolve_starting_agent_with_route(
+                    eff_target_agent,
+                    active_agent_name=run_state.active_agent_name,
+                    has_history=bool(history),
+                    user_message=message,
+                )
+            else:
+                starting_agent = team.resolve_starting_agent(
+                    eff_target_agent,
+                    active_agent_name=run_state.active_agent_name,
+                    has_history=bool(history),
+                )
             if eff_target_agent != "auto":
                 yield StreamEvent(
                     event_type="stage_change",
@@ -812,6 +1224,19 @@ async def run_kernel_stream_for_app(
                     stage="指定专员接管",
                     content=f"已按你的选择直接由 {starting_agent.name} 接管执行本轮任务。",
                     metadata={"target_agent": eff_target_agent, "explicit_target_agent": True},
+                )
+            elif route_decision is not None and route_decision.auto_routed:
+                yield StreamEvent(
+                    event_type="stage_change",
+                    agent_name=starting_agent.name,
+                    stage="自动意图路由",
+                    content=f"{route_decision.reason}。",
+                    metadata={
+                        "auto_routed": True,
+                        "target_agent": starting_agent.name,
+                        "switched_from": route_decision.switched_from,
+                        "confidence": route_decision.confidence,
+                    },
                 )
             # 步数与 Token/时长软硬预算统一由内核 dynopt/budget.py 按执行模式分层解析（Plan 24/12、Standard 120/30、Goal 320/40），
             # 且均支持环境变量 DYNOPT_MAX_TURNS / DYNOPT_MAX_TOKENS_BUDGET / DYNOPT_MAX_WALL_SECONDS 覆盖
@@ -846,6 +1271,9 @@ async def _default_kernel_stream(
     approval_handler: ApprovalHandler,
     *,
     image_paths: list[Path],
+    workspace_id: Optional[str] = None,
+    workspace_root: Optional[str] = None,
+    workspace_locked: bool = False,
     model_config_id: Optional[str] = None,
     model_selection: Optional[dict[str, Any]] = None,
     reasoning_effort: Optional[str] = None,
@@ -866,6 +1294,9 @@ async def _default_kernel_stream(
         history,
         approval_handler,
         image_paths=image_paths,
+        workspace_id=workspace_id,
+        workspace_root=workspace_root,
+        workspace_locked=workspace_locked,
         model_config_id=model_config_id,
         model_selection=model_selection,
         reasoning_effort=reasoning_effort,
@@ -890,9 +1321,91 @@ async def stream_chat_turn(
     """以 SSE 流式返回一轮科研对话或五阶段闭环，并无损落库所有消息/多模态图片/工具/校验事件。"""
     db = request.app.state.db
     broker: ApprovalBroker = request.app.state.approval_broker
+
+    # 若同一会话有刚被打断但仍在 finally 收尾落盘的旧任务，先等其清理屏障放行再读库，防止新「继续」抢读旧历史
+    active_runs_pre: dict[str, dict[str, Any]] = getattr(request.app.state, "active_runs", {})
+    prev_running = active_runs_pre.get(chat_id)
+    if prev_running is not None and prev_running.get("user_id") == user["user_id"]:
+        if prev_running.get("cancel_event") is not None:
+            prev_running["cancel_event"].set()
+        prev_t = prev_running.get("task")
+        if prev_t is not None and not prev_t.done():
+            prev_t.cancel()
+        cleanup_ev = prev_running.get("cleanup_done")
+        if isinstance(cleanup_ev, asyncio.Event) and not cleanup_ev.is_set():
+            try:
+                await asyncio.wait_for(cleanup_ev.wait(), timeout=2.0)
+            except asyncio.TimeoutError:
+                pass
+
     chat = db.get_chat(chat_id, user["user_id"])
     if chat is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="会话不存在或无权访问。")
+
+    # 在写入本轮新 user_message 之前先读取本会话历史 items，自愈补回可能因崩溃/历史打断丢失的尾部轮次
+    prior_items_snapshot = list(chat.get("items") or [])
+    prev_history = reconcile_chat_history_from_items(list(chat.get("history") or []), prior_items_snapshot)
+    has_prior_messages = bool(prior_items_snapshot or prev_history)
+    chat_workspace_id: Optional[str] = chat.get("workspace_id")
+    chat_workspace_root: Optional[str] = chat.get("workspace_root")
+
+    if not has_prior_messages:
+        # 空白新对话首轮发送：若请求显式指定有效目标 workspace_id，原子对齐该目标目录；
+        # 否则沿用会话既有关联目录，若仍未关联则绑定当前激活项目目录。
+        req_ws_id = str(body.workspace_id or "").strip()
+        if req_ws_id:
+            req_ws = db.get_workspace(user["user_id"], req_ws_id)
+            if req_ws is None:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="目标项目目录不存在。")
+            req_root = str(req_ws.get("root_path") or "").strip()
+            if not req_root or not Path(req_root).is_dir():
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"目标项目目录在磁盘上不存在：{req_root or req_ws_id}",
+                )
+            resolved_ws = req_ws
+        else:
+            resolved_ws = resolve_workspace_for_chat(
+                request.app,
+                user["user_id"],
+                chat_workspace_id,
+                chat_workspace_root=chat_workspace_root,
+                locked=False,
+            )
+        locked_chat = db.lock_chat_workspace(
+            user["user_id"],
+            chat_id,
+            workspace_id=resolved_ws.get("workspace_id"),
+            workspace_root=str(resolved_ws["root_path"]),
+            allow_rebind_if_blank=True,
+        )
+        chat_workspace_id = locked_chat.get("workspace_id") if locked_chat else resolved_ws.get("workspace_id")
+        chat_workspace_root = (
+            locked_chat.get("workspace_root") if locked_chat else str(resolved_ws["root_path"])
+        )
+    else:
+        # 已有消息记录的旧对话：严格锁死原目录，忽略 body.workspace_id，绝不漂移到其他激活项目
+        try:
+            resolved_ws = resolve_workspace_for_chat(
+                request.app,
+                user["user_id"],
+                chat_workspace_id,
+                chat_workspace_root=chat_workspace_root,
+                locked=bool(chat_workspace_id or chat_workspace_root),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        locked_chat = db.lock_chat_workspace(
+            user["user_id"],
+            chat_id,
+            workspace_id=resolved_ws.get("workspace_id"),
+            workspace_root=str(resolved_ws["root_path"]),
+            allow_rebind_if_blank=False,
+        )
+        chat_workspace_id = locked_chat.get("workspace_id") if locked_chat else resolved_ws.get("workspace_id")
+        chat_workspace_root = (
+            locked_chat.get("workspace_root") if locked_chat else str(resolved_ws["root_path"])
+        )
 
     image_paths = _resolve_uploaded_image_paths(request, body.images)
     attached_files = _resolve_uploaded_files(request, body.files)
@@ -941,6 +1454,8 @@ async def stream_chat_turn(
             "enabled_mcps": list(body.enabled_mcps),
             "execution_mode": body.execution_mode,
             "target_agent": body.target_agent,
+            "workspace_id": chat_workspace_id,
+            "workspace_root": chat_workspace_root,
         },
     )
 
@@ -952,7 +1467,6 @@ async def stream_chat_turn(
     run_state.target_agent = body.target_agent
     if body.execution_mode == "goal":
         run_state.max_debug_rounds = max(int(run_state.max_debug_rounds or 3), 5)
-    prev_history = chat.get("history", [])
     custom_runner: Optional[CustomRunnerFn] = getattr(request.app.state, "custom_runner", None)
 
     async def event_generator() -> AsyncIterator[str]:
@@ -965,6 +1479,11 @@ async def stream_chat_turn(
         thinking_chunks: list[str] = []
         thinking_agent: str = ""
         new_history: Optional[list[Any]] = None
+        partial_input_list: Optional[list[Any]] = None
+        cur_base_history: list[Any] = list(prev_history)
+        active_turn_user_msg: str = model_message
+        turn_tool_events: list[dict[str, str]] = []
+        history_committed: bool = False
         active_runs: dict[str, dict[str, Any]] = getattr(request.app.state, "active_runs", {})
         run_entry: dict[str, Any] = {
             "user_id": user["user_id"],
@@ -973,6 +1492,7 @@ async def stream_chat_turn(
             "accepting_inject": True,
             "task": None,
             "reason": "",
+            "cleanup_done": asyncio.Event(),
         }
 
         # 若同一会话已有残留未结束任务，先平稳打断旧任务再启动新轮
@@ -1119,7 +1639,7 @@ async def stream_chat_turn(
             }
 
         async def _producer() -> None:
-            nonlocal new_history
+            nonlocal new_history, partial_input_list, active_turn_user_msg, cur_base_history
             # 刷新当前运行事件循环供后台训练任务完成后跨线程唤醒使用
             request.app.state.event_loop = asyncio.get_running_loop()
             opts_token = set_user_options_handler(web_options_handler)
@@ -1141,7 +1661,7 @@ async def stream_chat_turn(
             pending_done_ev: Optional[StreamEvent] = None
             try:
                 async def _consume_leg(stream_iter: AsyncIterator[StreamEvent]) -> None:
-                    nonlocal new_history, cur_history, pending_done_ev
+                    nonlocal new_history, cur_history, pending_done_ev, partial_input_list, cur_base_history
                     leg_emitted_text = False
                     async for ev in stream_iter:
                         if cancel_event.is_set() and ev.event_type not in ("cancelled", "task_list"):
@@ -1151,6 +1671,10 @@ async def stream_chat_turn(
                             continue
                         if ev.event_type == "text_delta" and ev.content:
                             leg_emitted_text = True
+                        if ev.event_type in ("cancelled", "error"):
+                            p_in = ev.metadata.get("input_list") if isinstance(ev.metadata, dict) else None
+                            if isinstance(p_in, list) and len(p_in) > 0:
+                                partial_input_list = list(p_in)
                         if ev.event_type == "done":
                             in_list = ev.metadata.get("input_list")
                             if (
@@ -1159,6 +1683,7 @@ async def stream_chat_turn(
                                 and not ev.metadata.get("had_error")
                             ):
                                 cur_history = list(in_list)
+                                cur_base_history = list(in_list)
                                 new_history = cur_history
                             pending_done_ev = ev
                             if not leg_emitted_text and ev.content and not inject_queue.empty():
@@ -1185,6 +1710,9 @@ async def stream_chat_turn(
                         cur_history,
                         web_approval_handler,
                         image_paths=image_paths,
+                        workspace_id=chat_workspace_id,
+                        workspace_root=chat_workspace_root,
+                        workspace_locked=True,
                         model_config_id=body.model_config_id,
                         model_selection=model_selection,
                         reasoning_effort=body.reasoning_effort,
@@ -1251,6 +1779,9 @@ async def stream_chat_turn(
                         cur_history = [{"role": "user", "content": model_message}]
                         if pending_done_ev is not None and pending_done_ev.content:
                             cur_history.append({"role": "assistant", "content": pending_done_ev.content})
+                    cur_base_history = list(cur_history)
+                    active_turn_user_msg = followup_msg
+                    partial_input_list = None
 
                     pending_done_ev = None
                     followup_iter = (
@@ -1265,6 +1796,9 @@ async def stream_chat_turn(
                             cur_history,
                             web_approval_handler,
                             image_paths=followup_img_paths,
+                            workspace_id=chat_workspace_id,
+                            workspace_root=chat_workspace_root,
+                            workspace_locked=True,
                             model_config_id=body.model_config_id,
                             model_selection=model_selection,
                             reasoning_effort=body.reasoning_effort,
@@ -1425,6 +1959,21 @@ async def stream_chat_turn(
                             event_type=ev.event_type,
                             payload=safe_ev,
                         )
+                        if ev.event_type == "tool_call":
+                            t_args = str(safe_ev["metadata"].get("arguments") or "")[:160]
+                            turn_tool_events.append(
+                                {"tool": str(ev.content or "tool"), "args": t_args, "result": ""}
+                            )
+                            if len(turn_tool_events) > 15:
+                                del turn_tool_events[:-15]
+                        elif ev.event_type == "tool_result":
+                            res_snip = str(ev.content or "")[:180]
+                            if turn_tool_events and not turn_tool_events[-1]["result"]:
+                                turn_tool_events[-1]["result"] = res_snip
+                            else:
+                                turn_tool_events.append({"tool": "tool_result", "args": "", "result": res_snip})
+                                if len(turn_tool_events) > 15:
+                                    del turn_tool_events[:-15]
                         if ev.event_type == "error":
                             errored = True
                             if run_state.task_steps:
@@ -1443,7 +1992,7 @@ async def stream_chat_turn(
                             )
                             run_state.task_steps = cleaned_steps
                         state_summary = run_state.compact_summary()
-                        partial = "".join(text_chunks).strip()
+                        partial = "".join(text_chunks).strip() or str(ev.metadata.get("partial_content") or "").strip()
                         if partial:
                             db.append_item(
                                 chat_id,
@@ -1451,13 +2000,22 @@ async def stream_chat_turn(
                                 event_type="assistant_message",
                                 payload={
                                     "content": partial + "\n\n（已由用户打断取消）",
-                                    "agent_name": ev.agent_name or "Coordinator",
+                                    "agent_name": ev.agent_name or last_text_agent or "Coordinator",
                                     "run_state_summary": state_summary,
                                     "interrupted": True,
                                 },
                             )
                         db.append_item(chat_id, role="system", event_type="cancelled", payload=safe_ev)
-                        db.update_chat_state(chat_id, run_state=state_summary)
+                        interrupted_hist = build_interrupted_turn_history(
+                            cur_base_history,
+                            active_turn_user_msg,
+                            partial_history=partial_input_list,
+                            partial_text=partial,
+                            tool_events=turn_tool_events,
+                            interrupt_reason=str(run_entry.get("reason") or "user_cancel"),
+                        )
+                        db.update_chat_state(chat_id, run_state=state_summary, history=interrupted_hist)
+                        history_committed = True
                         if active_runs.get(chat_id) is run_entry:
                             active_runs.pop(chat_id, None)
                     elif ev.event_type == "done":
@@ -1490,15 +2048,25 @@ async def stream_chat_turn(
                                     "run_state_summary": state_summary,
                                 },
                             )
+                        if new_history and not errored:
+                            committed_hist = new_history
+                        elif errored or not new_history:
+                            committed_hist = build_interrupted_turn_history(
+                                cur_base_history,
+                                active_turn_user_msg,
+                                partial_history=partial_input_list,
+                                partial_text=final_text,
+                                tool_events=turn_tool_events,
+                                interrupt_reason="error" if errored else "user_cancel",
+                            )
+                        else:
+                            committed_hist = cur_base_history
                         db.update_chat_state(
                             chat_id,
                             run_state=state_summary,
-                            history=(
-                                new_history
-                                if (new_history and not errored)
-                                else prev_history
-                            ),
+                            history=committed_hist,
                         )
+                        history_committed = True
                         if active_runs.get(chat_id) is run_entry:
                             active_runs.pop(chat_id, None)
                     yield _sse_line(safe_ev)
@@ -1540,61 +2108,95 @@ async def stream_chat_turn(
                         event_type="assistant_message",
                         payload={
                             "content": partial + "\n\n（已由用户打断取消）",
-                            "agent_name": "Coordinator",
+                            "agent_name": last_text_agent or "Coordinator",
                             "run_state_summary": state_summary,
                             "interrupted": True,
                         },
                     )
                 db.append_item(chat_id, role="system", event_type="cancelled", payload=cancel_payload)
-                db.update_chat_state(chat_id, run_state=state_summary)
+                interrupted_hist = build_interrupted_turn_history(
+                    cur_base_history,
+                    active_turn_user_msg,
+                    partial_history=partial_input_list,
+                    partial_text=partial,
+                    tool_events=turn_tool_events,
+                    interrupt_reason=str(run_entry.get("reason") or "user_cancel"),
+                )
+                db.update_chat_state(chat_id, run_state=state_summary, history=interrupted_hist)
+                history_committed = True
                 yield _sse_line(cancel_payload)
         finally:
-            if active_runs.get(chat_id) is run_entry:
-                active_runs.pop(chat_id, None)
-            if not producer_task.done():
-                producer_task.cancel()
-            await asyncio.gather(producer_task, return_exceptions=True)
-            chat_still_exists = db.get_chat(chat_id, user["user_id"]) is not None
-            if chat_still_exists:
-                _flush_thinking_to_db()
-                if (client_disconnected or cancel_event.is_set()) and not completed_normally and not explicit_cancelled_emitted:
-                    for step in run_state.task_steps:
-                        if step.get("status") == "in_progress":
-                            step["status"] = "cancelled"
-                    state_summary = run_state.compact_summary()
-                    partial = "".join(text_chunks).strip()
-                    if partial:
-                        db.append_item(
-                            chat_id,
-                            role="assistant",
-                            event_type="assistant_message",
-                            payload={
-                                "content": partial + "\n\n（已由用户打断取消）",
-                                "agent_name": "Coordinator",
-                                "run_state_summary": state_summary,
-                                "interrupted": True,
-                            },
+            try:
+                owned_slot = active_runs.get(chat_id) in (run_entry, None)
+                if active_runs.get(chat_id) is run_entry:
+                    active_runs.pop(chat_id, None)
+                if not producer_task.done():
+                    producer_task.cancel()
+                await asyncio.gather(producer_task, return_exceptions=True)
+                chat_still_exists = db.get_chat(chat_id, user["user_id"]) is not None
+                if chat_still_exists and owned_slot:
+                    _flush_thinking_to_db()
+                    if (client_disconnected or cancel_event.is_set()) and not completed_normally and not explicit_cancelled_emitted:
+                        for step in run_state.task_steps:
+                            if step.get("status") == "in_progress":
+                                step["status"] = "cancelled"
+                        state_summary = run_state.compact_summary()
+                        partial = "".join(text_chunks).strip()
+                        if partial:
+                            db.append_item(
+                                chat_id,
+                                role="assistant",
+                                event_type="assistant_message",
+                                payload={
+                                    "content": partial + "\n\n（已由用户打断取消）",
+                                    "agent_name": last_text_agent or "Coordinator",
+                                    "run_state_summary": state_summary,
+                                    "interrupted": True,
+                                },
+                            )
+                        else:
+                            db.append_item(
+                                chat_id,
+                                role="system",
+                                event_type="cancelled",
+                                payload={
+                                    "event_type": "cancelled",
+                                    "agent_name": "WebShell",
+                                    "stage": "已取消",
+                                    "content": "用户已手动打断本轮推理，后台任务已取消。",
+                                    "metadata": {"interrupted": True},
+                                },
+                            )
+                        interrupted_hist = build_interrupted_turn_history(
+                            cur_base_history,
+                            active_turn_user_msg,
+                            partial_history=partial_input_list,
+                            partial_text=partial,
+                            tool_events=turn_tool_events,
+                            interrupt_reason="client_disconnected" if client_disconnected else str(run_entry.get("reason") or "user_cancel"),
                         )
-                    else:
-                        db.append_item(
-                            chat_id,
-                            role="system",
-                            event_type="cancelled",
-                            payload={
-                                "event_type": "cancelled",
-                                "agent_name": "WebShell",
-                                "stage": "已取消",
-                                "content": "用户已手动打断本轮推理，后台任务已取消。",
-                                "metadata": {"interrupted": True},
-                            },
+                        db.update_chat_state(chat_id, run_state=state_summary, history=interrupted_hist)
+                        history_committed = True
+                    elif not history_committed and not completed_normally:
+                        fallback: Literal["done", "failed", "cancelled"] = "failed" if errored else "cancelled"
+                        if run_state.task_steps:
+                            cleaned_steps, _ = _finalize_task_steps(run_state.task_steps, fallback_status=fallback)
+                            run_state.task_steps = cleaned_steps
+                        state_summary = run_state.compact_summary()
+                        interrupted_hist = build_interrupted_turn_history(
+                            cur_base_history,
+                            active_turn_user_msg,
+                            partial_history=partial_input_list,
+                            partial_text="".join(text_chunks).strip(),
+                            tool_events=turn_tool_events,
+                            interrupt_reason="error" if errored else "user_cancel",
                         )
-                    db.update_chat_state(chat_id, run_state=state_summary)
-                elif not completed_normally and not explicit_cancelled_emitted and run_state.task_steps:
-                    fallback: Literal["done", "failed", "cancelled"] = "failed" if errored else "cancelled"
-                    cleaned_steps, changed = _finalize_task_steps(run_state.task_steps, fallback_status=fallback)
-                    if changed:
-                        run_state.task_steps = cleaned_steps
-                        db.update_chat_state(chat_id, run_state=run_state.compact_summary())
+                        db.update_chat_state(chat_id, run_state=state_summary, history=interrupted_hist)
+                        history_committed = True
+            finally:
+                cleanup_ev = run_entry.get("cleanup_done")
+                if isinstance(cleanup_ev, asyncio.Event):
+                    cleanup_ev.set()
 
     return StreamingResponse(
         event_generator(),

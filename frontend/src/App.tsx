@@ -19,7 +19,7 @@ import {
   Sun,
   Terminal as TerminalIcon,
 } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, formatApiErrorDetail } from "@/lib/api";
 import {
   applyAppearanceToDocument,
   DEFAULT_APPEARANCE,
@@ -330,7 +330,10 @@ export default function App() {
 
   // Workspaces, Editor, Terminal, Browser, Plugins, Dashboard
   const [workspaces, setWorkspaces] = useState<WorkspaceRecord[]>([]);
+  const workspacesRef = useRef<WorkspaceRecord[]>([]);
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceRecord | null>(null);
+  const activeWorkspaceRef = useRef<WorkspaceRecord | null>(null);
+  const wsSwitchSeqRef = useRef(0);
   const [defaultPermissionMode, setDefaultPermissionMode] = useState<PermissionMode>("default");
   const [treeRelPath, setTreeRelPath] = useState("");
   const treeRelPathRef = useRef("");
@@ -534,37 +537,105 @@ export default function App() {
     } catch {}
   }, []);
 
-  const loadWorkspaces = useCallback(async () => {
-    try {
-      const res = await api<{
-        active: WorkspaceRecord;
-        workspaces: WorkspaceRecord[];
-        default_permission_mode?: PermissionMode;
-      }>("/api/workspace/list");
-      setWorkspaces(res.workspaces || []);
-      setActiveWorkspace(res.active || null);
-      if (res.default_permission_mode) {
-        setDefaultPermissionMode(res.default_permission_mode);
+  const applyWorkspacesState = useCallback(
+    (nextList: WorkspaceRecord[], nextActive?: WorkspaceRecord | null) => {
+      workspacesRef.current = nextList;
+      setWorkspaces(nextList);
+      if (nextActive !== undefined) {
+        activeWorkspaceRef.current = nextActive;
+        setActiveWorkspace(nextActive);
       }
-      await loadTree("");
-    } catch {}
-  }, [loadTree]);
+    },
+    []
+  );
+
+  const loadChats = useCallback(async () => {
+    const res = await api<{ chats: ChatSummary[] }>("/api/chats");
+    const list = res.chats || [];
+    chatsRef.current = list;
+    setChats(list);
+    return list;
+  }, []);
+
+  const isChatBlank = useCallback((chatId: string | null | undefined): boolean => {
+    if (!chatId) return false;
+    const summary = chatsRef.current.find((c) => c.chat_id === chatId);
+    if (!summary) return false;
+    if (summary.has_messages || summary.is_running) return false;
+    const rt = chatStatesRef.current[chatId];
+    if (rt && (rt.streaming || rt.entries.length > 0 || rt.queuedMessages.length > 0)) {
+      return false;
+    }
+    return true;
+  }, []);
+
+  const syncBlankChatToWorkspace = useCallback(
+    async (chatId: string, wsId: string) => {
+      if (!chatId || !wsId || !isChatBlank(chatId)) return;
+      const cur = chatsRef.current.find((c) => c.chat_id === chatId);
+      if (cur && cur.workspace_id === wsId) return;
+      try {
+        const res = await api<{ chat: ChatSummary }>(`/api/chats/${chatId}/workspace`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ workspace_id: wsId }),
+        });
+        if (res?.chat) {
+          setChats((prev) => {
+            const next = prev.map((c) => (c.chat_id === chatId ? { ...c, ...res.chat } : c));
+            chatsRef.current = next;
+            return next;
+          });
+        }
+      } catch {
+        // 若后端检测到会话已产生消息（409），以服务端真实归属为准刷新列表
+        await loadChats().catch(() => {});
+      }
+    },
+    [isChatBlank, loadChats]
+  );
+
+  const loadWorkspaces = useCallback(
+    async (expectedSeq?: number) => {
+      try {
+        const res = await api<{
+          active: WorkspaceRecord;
+          workspaces: WorkspaceRecord[];
+          default_permission_mode?: PermissionMode;
+        }>("/api/workspace/list");
+        if (expectedSeq !== undefined && wsSwitchSeqRef.current !== expectedSeq) {
+          return null;
+        }
+        const nextList = res.workspaces || [];
+        const nextActive = res.active || null;
+        applyWorkspacesState(nextList, nextActive);
+        if (res.default_permission_mode) {
+          setDefaultPermissionMode(res.default_permission_mode);
+        }
+        await loadTree("");
+        return { active: nextActive, workspaces: nextList };
+      } catch {
+        return null;
+      }
+    },
+    [applyWorkspacesState, loadTree]
+  );
 
   const handleSelectWorkspacePermission = useCallback(
     async (mode: PermissionMode) => {
-      if (!activeWorkspace) return;
+      const curWs = activeWorkspaceRef.current;
+      if (!curWs) return;
       try {
         const res = await api<{
           workspace: WorkspaceRecord;
           workspaces: WorkspaceRecord[];
           default_permission_mode: PermissionMode;
-        }>(`/api/workspace/${activeWorkspace.workspace_id}/permission`, {
+        }>(`/api/workspace/${curWs.workspace_id}/permission`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ permission_mode: mode }),
         });
-        setActiveWorkspace(res.workspace);
-        setWorkspaces(res.workspaces || []);
+        applyWorkspacesState(res.workspaces || [], res.workspace);
         if (res.default_permission_mode) setDefaultPermissionMode(res.default_permission_mode);
         const labelMap: Record<PermissionMode, string> = {
           request_review: "逐条审批",
@@ -577,7 +648,7 @@ export default function App() {
         showToast(err?.message || "更新项目权限失败");
       }
     },
-    [activeWorkspace, showToast]
+    [applyWorkspacesState, showToast]
   );
 
   const handleSetGlobalDefaultPermission = useCallback(
@@ -593,8 +664,7 @@ export default function App() {
           body: JSON.stringify({ permission_mode: mode }),
         });
         setDefaultPermissionMode(res.default_permission_mode);
-        setActiveWorkspace(res.active);
-        setWorkspaces(res.workspaces || []);
+        applyWorkspacesState(res.workspaces || [], res.active);
         // 同时清除当前项目的独立覆盖，使当前项目干净回归全局默认继承状态
         if (res.active && res.active.permission_source === "workspace") {
           const cleared = await api<{
@@ -605,8 +675,7 @@ export default function App() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ permission_mode: null }),
           });
-          setActiveWorkspace(cleared.workspace);
-          setWorkspaces(cleared.workspaces || []);
+          applyWorkspacesState(cleared.workspaces || [], cleared.workspace);
         }
         const labelMap: Record<PermissionMode, string> = {
           request_review: "逐条审批",
@@ -619,29 +688,29 @@ export default function App() {
         showToast(err?.message || "更新全局默认权限失败");
       }
     },
-    [showToast]
+    [applyWorkspacesState, showToast]
   );
 
   const handleResetWorkspacePermission = useCallback(async () => {
-    if (!activeWorkspace) return;
+    const curWs = activeWorkspaceRef.current;
+    if (!curWs) return;
     try {
       const res = await api<{
         workspace: WorkspaceRecord;
         workspaces: WorkspaceRecord[];
         default_permission_mode: PermissionMode;
-      }>(`/api/workspace/${activeWorkspace.workspace_id}/permission`, {
+      }>(`/api/workspace/${curWs.workspace_id}/permission`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ permission_mode: null }),
       });
-      setActiveWorkspace(res.workspace);
-      setWorkspaces(res.workspaces || []);
+      applyWorkspacesState(res.workspaces || [], res.workspace);
       if (res.default_permission_mode) setDefaultPermissionMode(res.default_permission_mode);
       showToast(`项目「${res.workspace.name}」已恢复继承全局默认权限`);
     } catch (err: any) {
       showToast(err?.message || "恢复全局默认权限失败");
     }
-  }, [activeWorkspace, showToast]);
+  }, [applyWorkspacesState, showToast]);
 
   const loadTerminal = useCallback(async () => {
     try {
@@ -664,9 +733,31 @@ export default function App() {
     } catch {}
   }, []);
 
+  const handleSwitchWorkspace = useCallback(
+    async (wsId: string, opts?: { rebindBlankActiveChat?: boolean }) => {
+      const seq = ++wsSwitchSeqRef.current;
+      try {
+        await api(`/api/workspace/${wsId}/activate`, { method: "POST" });
+        if (wsSwitchSeqRef.current !== seq) return;
+        const loaded = await loadWorkspaces(seq);
+        if (wsSwitchSeqRef.current !== seq) return;
+        const resolvedWsId = loaded?.active?.workspace_id || wsId;
+        if (opts?.rebindBlankActiveChat && activeChatIdRef.current && isChatBlank(activeChatIdRef.current)) {
+          await syncBlankChatToWorkspace(activeChatIdRef.current, resolvedWsId);
+        }
+        if (wsSwitchSeqRef.current !== seq) return;
+        await loadTerminal();
+      } catch (err: any) {
+        showToast(err?.message || "切换项目目录失败");
+      }
+    },
+    [isChatBlank, loadTerminal, loadWorkspaces, showToast, syncBlankChatToWorkspace]
+  );
+
   const selectChat = useCallback(
-    async (chatId: string) => {
+    async (chatId: string, opts?: { syncWorkspace?: boolean }) => {
       const seq = ++selectSeqRef.current;
+      const wsSeqAtStart = wsSwitchSeqRef.current;
       activeChatIdRef.current = chatId;
       setActiveChatId(chatId);
 
@@ -674,6 +765,17 @@ export default function App() {
       if (summary) {
         setActiveChatTitle(summary.title || "科研会话");
         setRunMode(summary.mode === "solve" ? "solve" : "chat");
+      }
+
+      let syncedWsId: string | null = null;
+      if (
+        opts?.syncWorkspace !== false &&
+        summary?.workspace_id &&
+        summary.workspace_id !== activeWorkspaceRef.current?.workspace_id &&
+        workspacesRef.current.some((w) => w.workspace_id === summary.workspace_id)
+      ) {
+        syncedWsId = summary.workspace_id;
+        void handleSwitchWorkspace(summary.workspace_id, { rebindBlankActiveChat: false });
       }
 
       // 若该会话当前正在前端活跃流式运行，直接无缝展示其独立实时流，绝不用未落库的旧快照覆盖
@@ -690,6 +792,35 @@ export default function App() {
           return;
         }
         const c = res.chat;
+        const hasMessages = Boolean(c.has_messages ?? (Array.isArray(c.items) && c.items.length > 0));
+        setChats((prev) => {
+          const next = prev.map((x) =>
+            x.chat_id === chatId
+              ? {
+                  ...x,
+                  title: c.title || x.title,
+                  mode: c.mode || x.mode,
+                  workspace_id: c.workspace_id ?? null,
+                  workspace_root: c.workspace_root ?? x.workspace_root ?? null,
+                  has_messages: hasMessages,
+                }
+              : x
+          );
+          chatsRef.current = next;
+          return next;
+        });
+
+        if (
+          opts?.syncWorkspace !== false &&
+          !syncedWsId &&
+          wsSwitchSeqRef.current === wsSeqAtStart &&
+          c.workspace_id &&
+          c.workspace_id !== activeWorkspaceRef.current?.workspace_id &&
+          workspacesRef.current.some((w) => w.workspace_id === c.workspace_id)
+        ) {
+          void handleSwitchWorkspace(c.workspace_id, { rebindBlankActiveChat: false });
+        }
+
         setActiveChatTitle(c.title || "科研会话");
         setRunMode(c.mode === "solve" ? "solve" : "chat");
         const savedSteps = c.run_state?.task_steps;
@@ -707,16 +838,8 @@ export default function App() {
         }));
       } catch {}
     },
-    [updateChatRuntime]
+    [handleSwitchWorkspace, updateChatRuntime]
   );
-
-  const loadChats = useCallback(async () => {
-    const res = await api<{ chats: ChatSummary[] }>("/api/chats");
-    const list = res.chats || [];
-    chatsRef.current = list;
-    setChats(list);
-    return list;
-  }, []);
 
   const handleCancelBackgroundJob = useCallback(
     async (jobId: string) => {
@@ -1000,19 +1123,6 @@ export default function App() {
     };
   }, [activeChatId, loadChats, loadDashboard, loadTree, showToast, updateChatRuntime, user]);
 
-  const handleSwitchWorkspace = useCallback(
-    async (wsId: string) => {
-      try {
-        await api(`/api/workspace/${wsId}/activate`, { method: "POST" });
-        await loadWorkspaces();
-        await loadTerminal();
-      } catch (err: any) {
-        showToast(err?.message || "切换项目目录失败");
-      }
-    },
-    [loadTerminal, loadWorkspaces, showToast]
-  );
-
   const handleTogglePinWorkspace = useCallback(
     async (wsId: string, pinned: boolean) => {
       try {
@@ -1024,10 +1134,12 @@ export default function App() {
             body: JSON.stringify({ pinned }),
           }
         );
-        setWorkspaces(res.workspaces || []);
-        setActiveWorkspace((prev) =>
-          prev && prev.workspace_id === res.workspace.workspace_id ? res.workspace : prev
-        );
+        const nextActive =
+          activeWorkspaceRef.current &&
+          activeWorkspaceRef.current.workspace_id === res.workspace.workspace_id
+            ? res.workspace
+            : activeWorkspaceRef.current;
+        applyWorkspacesState(res.workspaces || [], nextActive);
         showToast(
           pinned ? `已置顶项目目录「${res.workspace.name}」` : `已取消置顶「${res.workspace.name}」`
         );
@@ -1035,7 +1147,7 @@ export default function App() {
         showToast(err?.message || "更新项目置顶状态失败");
       }
     },
-    [showToast]
+    [applyWorkspacesState, showToast]
   );
 
   const handleDetachWorkspace = useCallback(
@@ -1065,9 +1177,12 @@ export default function App() {
 
   const createNewChat = useCallback(
     async (targetWorkspaceId?: string | null) => {
-      const wsId = targetWorkspaceId !== undefined ? targetWorkspaceId : activeWorkspace?.workspace_id || null;
-      if (wsId && wsId !== activeWorkspace?.workspace_id) {
-        await handleSwitchWorkspace(wsId);
+      const wsId =
+        targetWorkspaceId !== undefined
+          ? targetWorkspaceId
+          : activeWorkspaceRef.current?.workspace_id || null;
+      if (wsId && wsId !== activeWorkspaceRef.current?.workspace_id) {
+        await handleSwitchWorkspace(wsId, { rebindBlankActiveChat: false });
       }
       const res = await api<{ chat: ChatSummary }>("/api/chats", {
         method: "POST",
@@ -1075,10 +1190,10 @@ export default function App() {
         body: JSON.stringify({ title: "新科研会话", mode: runMode, workspace_id: wsId }),
       });
       await loadChats();
-      await selectChat(res.chat.chat_id);
+      await selectChat(res.chat.chat_id, { syncWorkspace: false });
       setActiveTab("workbench");
     },
-    [activeWorkspace?.workspace_id, handleSwitchWorkspace, loadChats, runMode, selectChat]
+    [handleSwitchWorkspace, loadChats, runMode, selectChat]
   );
 
   const handleTogglePinChat = useCallback(
@@ -1138,8 +1253,15 @@ export default function App() {
         await api(`/api/chats/${chatId}`, { method: "DELETE" });
         const remain = await loadChats();
         if (activeChatIdRef.current === chatId) {
-          if (remain.length) await selectChat(remain[0].chat_id);
-          else await createNewChat();
+          const activeWsId = activeWorkspaceRef.current?.workspace_id || null;
+          if (remain.length) {
+            const sameWsNext = activeWsId
+              ? remain.find((c) => c.workspace_id === activeWsId)
+              : null;
+            await selectChat((sameWsNext || remain[0]).chat_id, { syncWorkspace: true });
+          } else {
+            await createNewChat(activeWsId);
+          }
         }
       } catch {
         chatsRef.current = prevChats;
@@ -1152,9 +1274,15 @@ export default function App() {
   const bootstrapUser = useCallback(
     async (u: UserInfo) => {
       setUser(u);
-      const [list] = await Promise.all([loadChats(), loadWorkspaces()]);
-      if (list.length === 0) await createNewChat();
-      else await selectChat(list[0].chat_id);
+      const [list, wsRes] = await Promise.all([loadChats(), loadWorkspaces()]);
+      const activeWsId = wsRes?.active?.workspace_id || activeWorkspaceRef.current?.workspace_id || null;
+      if (list.length === 0) {
+        await createNewChat(activeWsId);
+      } else {
+        const preferred =
+          (activeWsId && list.find((c) => c.workspace_id === activeWsId)) || list[0];
+        await selectChat(preferred.chat_id, { syncWorkspace: true });
+      }
       await Promise.allSettled([
         loadSlashCommands(),
         loadModels(),
@@ -1522,6 +1650,25 @@ export default function App() {
     }
 
     const chatMeta = chatsRef.current.find((c) => c.chat_id === targetChatId);
+    const chatIsBlank = isChatBlank(targetChatId);
+    const targetWorkspaceIdToSend = chatIsBlank
+      ? activeWorkspaceRef.current?.workspace_id || chatMeta?.workspace_id || null
+      : chatMeta?.workspace_id || null;
+    const boundWs = targetWorkspaceIdToSend
+      ? workspacesRef.current.find((w) => w.workspace_id === targetWorkspaceIdToSend) || null
+      : activeWorkspaceRef.current;
+
+    // 已有历史消息的对话若在用户浏览其他项目时续发，同步把 UI 工作区切回该对话真实锁定目录
+    if (
+      !chatIsBlank &&
+      targetChatId === activeChatIdRef.current &&
+      chatMeta?.workspace_id &&
+      chatMeta.workspace_id !== activeWorkspaceRef.current?.workspace_id &&
+      workspacesRef.current.some((w) => w.workspace_id === chatMeta.workspace_id)
+    ) {
+      void handleSwitchWorkspace(chatMeta.workspace_id, { rebindBlankActiveChat: false });
+    }
+
     let mode: "chat" | "solve" =
       targetChatId === activeChatIdRef.current
         ? runMode
@@ -1550,6 +1697,25 @@ export default function App() {
 
     const ctrlState = getChatControl(targetChatId);
     ctrlState.manualCancel = false;
+    setChats((cur) => {
+      const next = cur.map((x) =>
+        x.chat_id === targetChatId
+          ? {
+              ...x,
+              is_running: true,
+              has_messages: true,
+              ...(chatIsBlank && targetWorkspaceIdToSend
+                ? {
+                    workspace_id: targetWorkspaceIdToSend,
+                    workspace_root: boundWs?.root_path ?? x.workspace_root ?? null,
+                  }
+                : {}),
+            }
+          : x
+      );
+      chatsRef.current = next;
+      return next;
+    });
     updateChatRuntime(targetChatId, (prev) => ({
       ...prev,
       streaming: true,
@@ -1601,13 +1767,24 @@ export default function App() {
           model_config_id: picked ? (picked.configId ?? "__kernel__") : null,
           reasoning_effort: effortToSend,
           context_window: ctxToSend,
-          permission_mode: activeWorkspace?.effective_permission_mode || defaultPermissionMode,
+          permission_mode: boundWs?.effective_permission_mode || defaultPermissionMode,
+          workspace_id: targetWorkspaceIdToSend,
           enabled_mcps: enabledMcps,
           execution_mode: executionMode,
           target_agent: targetAgent,
         }),
       });
-      if (!resp.ok) throw new Error(`流式请求失败: HTTP ${resp.status}`);
+      if (!resp.ok) {
+        let errDetail = `流式请求失败: HTTP ${resp.status}`;
+        try {
+          const ct = resp.headers.get("content-type") || "";
+          if (ct.includes("application/json")) {
+            const errBody = await resp.json();
+            errDetail = formatApiErrorDetail(errBody?.detail, errDetail);
+          }
+        } catch {}
+        throw new Error(errDetail);
+      }
 
       const reader = resp.body!.getReader();
       const decoder = new TextDecoder("utf-8");
@@ -2291,21 +2468,15 @@ export default function App() {
             onChatSearchChange={setChatSearch}
             onCreateChat={(wsId) => createNewChat(wsId)}
             onSelectChat={(chatId) => {
-              const target = chatsRef.current.find((x) => x.chat_id === chatId);
-              if (
-                target?.workspace_id &&
-                target.workspace_id !== activeWorkspace?.workspace_id &&
-                workspaces.some((w) => w.workspace_id === target.workspace_id)
-              ) {
-                handleSwitchWorkspace(target.workspace_id);
-              }
-              selectChat(chatId);
+              void selectChat(chatId, { syncWorkspace: true });
               setActiveTab("workbench");
             }}
             onDeleteChat={handleDeleteChat}
             onTogglePinChat={handleTogglePinChat}
             onAssignChatWorkspace={handleAssignChatWorkspace}
-            onSwitchWorkspace={handleSwitchWorkspace}
+            onSwitchWorkspace={(wsId) =>
+              handleSwitchWorkspace(wsId, { rebindBlankActiveChat: true })
+            }
             onTogglePinWorkspace={handleTogglePinWorkspace}
             onDetachWorkspace={handleDetachWorkspace}
             onRevealWorkspace={handleRevealWorkspace}
@@ -2343,7 +2514,9 @@ export default function App() {
             <ProjectPickerPopover
               workspaces={workspaces}
               activeWorkspace={activeWorkspace}
-              onSelectWorkspace={handleSwitchWorkspace}
+              onSelectWorkspace={(wsId) =>
+                handleSwitchWorkspace(wsId, { rebindBlankActiveChat: true })
+              }
               onTogglePinWorkspace={handleTogglePinWorkspace}
               onDetachWorkspace={handleDetachWorkspace}
               onRevealWorkspace={handleRevealWorkspace}
@@ -2497,20 +2670,27 @@ export default function App() {
               modelPrefs={modelPrefs}
               onSelectModel={(k) => {
                 setActiveModelKey(k);
-                persistPrefs(k, modelPrefs);
+                setModelPrefs((prev) => {
+                  persistPrefs(k, prev);
+                  return prev;
+                });
               }}
               onSelectEffort={(k, eff) => {
-                const next = { ...modelPrefs, [k]: { ...(modelPrefs[k] || {}), effort: eff } };
-                setModelPrefs(next);
-                persistPrefs(k, next);
+                setModelPrefs((prev) => {
+                  const next = { ...prev, [k]: { ...(prev[k] || {}), effort: eff } };
+                  persistPrefs(k, next);
+                  return next;
+                });
               }}
               onSelectContext={(k, tokens) => {
-                const next = {
-                  ...modelPrefs,
-                  [k]: { ...(modelPrefs[k] || {}), context_window: tokens },
-                };
-                setModelPrefs(next);
-                persistPrefs(k, next);
+                setModelPrefs((prev) => {
+                  const next = {
+                    ...prev,
+                    [k]: { ...(prev[k] || {}), context_window: tokens },
+                  };
+                  persistPrefs(k, next);
+                  return next;
+                });
               }}
               effectivePermissionMode={
                 activeWorkspace?.effective_permission_mode || defaultPermissionMode
@@ -2584,7 +2764,14 @@ export default function App() {
             />
           )}
 
-          {activeTab === "rag" && <RagPanel onUploaded={loadDashboard} onToast={showToast} />}
+          {activeTab === "rag" && (
+            <RagPanel
+              onUploaded={loadDashboard}
+              onToast={showToast}
+              onPreviewFile={handleOpenFileLink}
+              activePreviewPath={rightMode === "preview" && !rightHidden ? activePreviewPath : null}
+            />
+          )}
 
           {activeTab === "settings" && (
             <SettingsCenter
@@ -2650,7 +2837,9 @@ export default function App() {
             treeAbsPath={treeAbsPath}
             entries={treeEntries}
             openFileRelPath={openFileRelPath}
-            onSwitchWorkspace={handleSwitchWorkspace}
+            onSwitchWorkspace={(wsId) =>
+              handleSwitchWorkspace(wsId, { rebindBlankActiveChat: true })
+            }
             onTogglePinWorkspace={handleTogglePinWorkspace}
             onDetachWorkspace={handleDetachWorkspace}
             onRevealWorkspace={handleRevealWorkspace}
@@ -2765,8 +2954,15 @@ export default function App() {
         mode={wsModal.mode}
         initialPath={activeWorkspace?.root_path || ""}
         onClose={() => setWsModal((m) => ({ ...m, open: false }))}
-        onCompleted={async () => {
-          await loadWorkspaces();
+        onCompleted={async (newWs) => {
+          const seq = ++wsSwitchSeqRef.current;
+          const loaded = await loadWorkspaces(seq);
+          if (wsSwitchSeqRef.current !== seq) return;
+          await loadChats();
+          const targetWs = newWs || loaded?.active || activeWorkspaceRef.current;
+          if (targetWs && activeChatIdRef.current && isChatBlank(activeChatIdRef.current)) {
+            await syncBlankChatToWorkspace(activeChatIdRef.current, targetWs.workspace_id);
+          }
           await loadTerminal();
           setRightHidden(false);
           setRightMode("tree");

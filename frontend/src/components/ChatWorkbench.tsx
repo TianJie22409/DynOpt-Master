@@ -1261,7 +1261,7 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
                 animate={IOS_POPOVER_ANIMATE}
                 exit={IOS_POPOVER_EXIT}
                 transition={IOS_SPRING_SNAPPY}
-                className="surface-popover absolute bottom-[calc(100%+8px)] left-0 right-0 z-40 overflow-hidden rounded-2xl"
+                className="surface-popover absolute bottom-[calc(100%+8px)] left-0 right-0 z-40 origin-bottom overflow-hidden rounded-2xl"
               >
                 <div className="flex items-center justify-between border-b border-[var(--border)] bg-[var(--bg-rail)] px-3 py-2 text-[12px] text-[var(--ink-muted)]">
                   <span>命令、本地技能与外接插件（{slashMatches.length}）</span>
@@ -1310,14 +1310,17 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
                 animate={IOS_POPOVER_ANIMATE}
                 exit={IOS_POPOVER_EXIT}
                 transition={IOS_SPRING_SNAPPY}
-                className="absolute bottom-[calc(100%+8px)] left-0 z-40 flex items-start gap-2"
+                className="absolute bottom-[calc(100%+8px)] left-0 z-40 flex origin-bottom-left items-end gap-2"
               >
-                {/* Left Pane: Models */}
-                <div className="surface-popover w-[308px] overflow-hidden rounded-2xl">
-                  <div className="px-3 pb-1.5 pt-3 text-[12px] font-medium text-[var(--ink-muted)]">
+                {/* Left Pane: Models (bottom-anchored & strictly isolated from right-pane content changes) */}
+                <div
+                  id="modelPickerListPane"
+                  className="surface-popover flex max-h-[min(380px,calc(100vh-140px))] w-[308px] shrink-0 flex-col overflow-hidden rounded-2xl"
+                >
+                  <div className="shrink-0 px-3 pb-1.5 pt-3 text-[12px] font-medium text-[var(--ink-muted)]">
                     Model
                   </div>
-                  <div className="quiet-scroll max-h-[272px] px-2 pb-2">
+                  <div className="quiet-scroll min-h-0 flex-1 px-2 pb-2">
                     {modelEntries.map((entry) => {
                       const pref = getEffectivePref(entry, modelPrefs);
                       const effTxt =
@@ -1336,7 +1339,9 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
                         <button
                           key={entry.key}
                           type="button"
+                          data-model-option={entry.key}
                           onMouseEnter={() => setHoverModelKey(entry.key)}
+                          onFocus={() => setHoverModelKey(entry.key)}
                           onClick={() => {
                             onSelectModel(entry.key);
                             setHoverModelKey(entry.key);
@@ -1384,7 +1389,7 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
                       );
                     })}
                   </div>
-                  <div className="border-t border-[var(--border)] p-2">
+                  <div className="shrink-0 border-t border-[var(--border)] p-2">
                     <button
                       type="button"
                       onClick={() => {
@@ -1402,75 +1407,83 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
                   </div>
                 </div>
 
-                {/* Right Pane: Thinking Effort & Context Window */}
-                <div className="surface-popover w-[256px] overflow-hidden rounded-2xl">
-                  <div className="flex items-center justify-between px-3 pb-1.5 pt-3 text-[12px] font-medium text-[var(--ink-muted)]">
-                    <span>Thinking effort</span>
-                    <span title={hoverEntry.capabilities.doc_note} className="cursor-help">
-                      <Info strokeWidth={1.65} className="h-3.5 w-3.5" />
-                    </span>
-                  </div>
-                  <div className="quiet-scroll max-h-[192px] px-2 pb-2">
-                    {!hoverEntry.capabilities.supports_effort ||
-                    hoverEntry.capabilities.effort_options.length === 0 ? (
-                      <div className="px-2.5 py-2 text-[12px] text-[var(--ink-muted)]">
-                        该模型采用官方固定思考模式
-                      </div>
-                    ) : (
-                      hoverEntry.capabilities.effort_options.map((opt) => {
-                        const active = hoverPref.effort === opt.value;
+                {/* Right Pane: Fixed-height Thinking Effort & Context Window inspector (zero reflow on hover) */}
+                <div
+                  id="modelPickerConfigPane"
+                  className="surface-popover flex h-[min(380px,calc(100vh-140px))] w-[256px] shrink-0 flex-col overflow-hidden rounded-2xl"
+                >
+                  <div className="quiet-scroll min-h-0 flex-1">
+                    <div className="flex items-center justify-between px-3 pb-1.5 pt-3 text-[12px] font-medium text-[var(--ink-muted)]">
+                      <span>Thinking effort</span>
+                      <span title={hoverEntry.capabilities.doc_note} className="cursor-help">
+                        <Info strokeWidth={1.65} className="h-3.5 w-3.5" />
+                      </span>
+                    </div>
+                    <div className="px-2 pb-2">
+                      {!hoverEntry.capabilities.supports_effort ||
+                      hoverEntry.capabilities.effort_options.length === 0 ? (
+                        <div className="px-2.5 py-2 text-[12px] text-[var(--ink-muted)]">
+                          该模型采用官方固定思考模式
+                        </div>
+                      ) : (
+                        hoverEntry.capabilities.effort_options.map((opt) => {
+                          const active = hoverPref.effort === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              title={opt.desc}
+                              onClick={() => {
+                                onSelectModel(hoverEntry.key);
+                                onSelectEffort(hoverEntry.key, opt.value);
+                              }}
+                              className={`btn-press flex h-8 w-full items-center justify-between rounded-lg px-2.5 text-left text-[13px] ${
+                                active
+                                  ? "bg-[var(--accent-soft)] font-medium text-[var(--accent)]"
+                                  : "text-[var(--ink)] hover:bg-[var(--bg-hover)]"
+                              }`}
+                            >
+                              <span>{opt.label}</span>
+                              {active && <Check strokeWidth={1.75} className="h-4 w-4 text-[var(--accent)]" />}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-between border-t border-[var(--border)] px-3 pb-1.5 pt-2.5 text-[12px] font-medium text-[var(--ink-muted)]">
+                      <span>Context window</span>
+                      <span className="font-mono-code text-[11px] font-normal text-[var(--ink-muted)]">
+                        上限 {hoverEntry.capabilities.max_context_label}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 px-3 pb-3 pt-1">
+                      {hoverEntry.capabilities.context_options.map((c) => {
+                        const active = hoverPref.context_window === c.tokens;
                         return (
                           <button
-                            key={opt.value}
+                            key={c.tokens}
                             type="button"
-                            title={opt.desc}
                             onClick={() => {
                               onSelectModel(hoverEntry.key);
-                              onSelectEffort(hoverEntry.key, opt.value);
+                              onSelectContext(hoverEntry.key, c.tokens);
                             }}
-                            className={`btn-press flex h-8 w-full items-center justify-between rounded-lg px-2.5 text-left text-[13px] ${
+                            className={`btn-press rounded-md border px-2 py-1 font-mono-code text-[12px] font-medium ${
                               active
-                                ? "bg-[var(--accent-soft)] font-medium text-[var(--accent)]"
-                                : "text-[var(--ink)] hover:bg-[var(--bg-hover)]"
+                                ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                                : "border-[var(--border-strong)] bg-[var(--bg-rail)] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)]"
                             }`}
                           >
-                            <span>{opt.label}</span>
-                            {active && <Check strokeWidth={1.75} className="h-4 w-4 text-[var(--accent)]" />}
+                            {c.label}
                           </button>
                         );
-                      })
-                    )}
+                      })}
+                    </div>
                   </div>
-
-                  <div className="flex items-center justify-between border-t border-[var(--border)] px-3 pb-1.5 pt-2.5 text-[12px] font-medium text-[var(--ink-muted)]">
-                    <span>Context window</span>
-                    <span className="font-mono-code text-[11px] font-normal text-[var(--ink-muted)]">
-                      上限 {hoverEntry.capabilities.max_context_label}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5 px-3 pb-3 pt-1">
-                    {hoverEntry.capabilities.context_options.map((c) => {
-                      const active = hoverPref.context_window === c.tokens;
-                      return (
-                        <button
-                          key={c.tokens}
-                          type="button"
-                          onClick={() => {
-                            onSelectModel(hoverEntry.key);
-                            onSelectContext(hoverEntry.key, c.tokens);
-                          }}
-                          className={`btn-press rounded-md border px-2 py-1 font-mono-code text-[12px] font-medium ${
-                            active
-                              ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
-                              : "border-[var(--border-strong)] bg-[var(--bg-rail)] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink)]"
-                          }`}
-                        >
-                          {c.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="border-t border-[var(--border)] bg-[var(--bg-rail)] px-3 py-2 text-[11px] leading-relaxed text-[var(--ink-muted)]">
+                  <div
+                    title={hoverEntry.capabilities.doc_note}
+                    className="quiet-scroll max-h-[84px] min-h-[56px] shrink-0 border-t border-[var(--border)] bg-[var(--bg-rail)] px-3 py-2 text-[11px] leading-relaxed text-[var(--ink-muted)]"
+                  >
                     {hoverEntry.capabilities.doc_note}
                   </div>
                 </div>
@@ -2218,12 +2231,31 @@ export const ChatWorkbench: React.FC<ChatWorkbenchProps> = ({
 
                         {/* Footer Scope Summary */}
                         <div className="mt-2 rounded-lg bg-[var(--bg-rail)] px-2.5 py-1.5 text-[11px] text-[var(--ink-muted)]">
-                          <div>
+                          <div className="truncate">
                             {targetAgent === "auto"
                               ? "当前调度：Coordinator 自动分配"
                               : `当前调度：用户指定 ${targetAgent} 直接接管`}
                           </div>
-                          <div className="mt-0.5">
+                          <div
+                            title={
+                              enabledMcps.length === 0
+                                ? "当前检索策略：仅检索本地科研文献库"
+                                : `当前检索策略：本地库 + ${enabledMcps
+                                    .map((m) =>
+                                      m === "academic_mcp"
+                                        ? "Academic MCP"
+                                        : m === "elsevier_research"
+                                          ? "Elsevier"
+                                          : m === "arxiv_research"
+                                            ? "arXiv"
+                                            : m === "lacuna_research"
+                                              ? "Lacuna"
+                                              : m
+                                    )
+                                    .join(" + ")}`
+                            }
+                            className="mt-0.5 truncate"
+                          >
                             {enabledMcps.length === 0
                               ? "当前检索策略：仅检索本地科研文献库"
                               : `当前检索策略：本地库 + ${enabledMcps

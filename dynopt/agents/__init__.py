@@ -16,10 +16,13 @@ from dynopt.agents.formulator import build_formulator_agent
 from dynopt.agents.illustrator import build_illustrator_agent
 from dynopt.agents.paper_writer import build_paper_writer_agent
 from dynopt.agents.reviewer import build_reviewer_agent
+from dynopt.agents.router import AgentRouteDecision, route_user_intent
 from dynopt.agents.solver import build_solver_agent
 
 __all__ = [
     "ResearchTeam",
+    "AgentRouteDecision",
+    "route_user_intent",
     "build_research_team",
     "build_formulator_agent",
     "build_solver_agent",

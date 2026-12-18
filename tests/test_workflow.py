@@ -531,21 +531,17 @@ def test_subagent_error_recovery_and_effort_capping_prevent_blind_retry_loops() 
     assert out_err["do_not_blind_retry"] is True
     assert "An error occurred while running the tool." not in json.dumps(out_err, ensure_ascii=False)
 
-    # 3. 高强度推理仅留给主控与排障/写稿，内部工具编排子专家自动降为 low，避免两层套娃拖慢
+    # 3. 高强度推理留给主控与 5 位直达/handoff 专员（Coder/Debugger/Illustrator/PaperWriter/Reviewer），
+    # 3 位内部 as_tool 嵌套编排子专家（Formulator/Solver/Analyst）自动降为 low，避免两层套娃拖慢
     team = build_research_team(
         model="fake-zero-token",
         model_settings=ModelSettings(reasoning=Reasoning(effort="high")),
     )
-    assert team.coordinator.model_settings.reasoning is not None
-    assert team.coordinator.model_settings.reasoning.effort == "high"
-    assert team.coordinator.model_settings.max_tokens == 16384
-    assert team.debugger.model_settings.reasoning is not None
-    assert team.debugger.model_settings.reasoning.effort == "high"
-    assert team.debugger.model_settings.max_tokens == 16384
-    assert team.paper_writer.model_settings.reasoning is not None
-    assert team.paper_writer.model_settings.reasoning.effort == "high"
-    assert team.paper_writer.model_settings.max_tokens == 16384
-    for sub in (team.formulator, team.solver, team.analyst, team.illustrator):
+    for top_ag in (team.coordinator, team.coder, team.debugger, team.illustrator, team.paper_writer, team.reviewer):
+        assert top_ag.model_settings.reasoning is not None
+        assert top_ag.model_settings.reasoning.effort == "high"
+        assert top_ag.model_settings.max_tokens == 16384
+    for sub in (team.formulator, team.solver, team.analyst):
         assert sub.model_settings.reasoning is not None
         assert sub.model_settings.reasoning.effort == "low"
         assert sub.model_settings.max_tokens == 8192

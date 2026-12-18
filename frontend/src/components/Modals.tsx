@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { IOS_MODAL_ANIMATE, IOS_MODAL_EXIT, IOS_MODAL_INITIAL, IOS_SPRING_SNAPPY } from "@/lib/motion";
-import type { ApprovalEventData, HostBrowseDir, HostBrowseShortcut } from "@/types";
+import type { ApprovalEventData, HostBrowseDir, HostBrowseShortcut, WorkspaceRecord } from "@/types";
 
 interface ApprovalModalProps {
   approval: ApprovalEventData | null;
@@ -93,7 +93,7 @@ interface WorkspaceModalProps {
   mode: "attach" | "create";
   initialPath: string;
   onClose: () => void;
-  onCompleted: () => void;
+  onCompleted: (workspace?: WorkspaceRecord) => void;
 }
 
 export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
@@ -215,13 +215,13 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
       }
       setSubmitting(true);
       try {
-        await api("/api/workspace/attach", {
+        const res = await api<{ workspace?: WorkspaceRecord }>("/api/workspace/attach", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ root_path: rootPath, name: attachName.trim() }),
         });
         onClose();
-        onCompleted();
+        onCompleted(res?.workspace);
       } catch (e: any) {
         setErr(e?.message || "挂载项目目录失败，请检查路径是否存在。");
       } finally {
@@ -245,7 +245,7 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
 
     setSubmitting(true);
     try {
-      await api("/api/workspace/create", {
+      const res = await api<{ workspace?: WorkspaceRecord }>("/api/workspace/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -255,7 +255,7 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
         }),
       });
       onClose();
-      onCompleted();
+      onCompleted(res?.workspace);
     } catch (e: any) {
       setErr(e?.message || "创建项目目录失败，请检查目标父目录权限与路径。");
     } finally {

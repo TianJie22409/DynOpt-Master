@@ -6,6 +6,7 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import secrets
 import sqlite3
 import time
@@ -18,6 +19,23 @@ from typing import Any, Iterator, Optional
 
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _normalize_workspace_path(raw: Optional[str]) -> Optional[str]:
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    try:
+        return str(Path(text).expanduser().resolve())
+    except OSError:
+        return text
+
+
+def _workspace_path_key(raw: Optional[str]) -> str:
+    norm = _normalize_workspace_path(raw)
+    if not norm:
+        return ""
+    return os.path.normcase(norm)
 
 
 def hash_password(password: str) -> str:
@@ -106,6 +124,7 @@ class AppDatabase:
                     title TEXT NOT NULL,
                     mode TEXT NOT NULL DEFAULT 'chat',
                     workspace_id TEXT DEFAULT NULL,
+                    workspace_root TEXT DEFAULT NULL,
                     is_pinned INTEGER NOT NULL DEFAULT 0,
                     pinned_at TEXT DEFAULT NULL,
                     run_state_json TEXT NOT NULL DEFAULT '{}',
@@ -198,13 +217,29 @@ class AppDatabase:
             chat_cols = {str(r["name"]) for r in conn.execute("PRAGMA table_info(chats)").fetchall()}
             if "workspace_id" not in chat_cols:
                 conn.execute("ALTER TABLE chats ADD COLUMN workspace_id TEXT DEFAULT NULL")
+            if "workspace_root" not in chat_cols:
+                conn.execute("ALTER TABLE chats ADD COLUMN workspace_root TEXT DEFAULT NULL")
             if "is_pinned" not in chat_cols:
                 conn.execute("ALTER TABLE chats ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0")
             if "pinned_at" not in chat_cols:
                 conn.execute("ALTER TABLE chats ADD COLUMN pinned_at TEXT DEFAULT NULL")
 
+            # 为既有会话无损补齐 workspace_root 物理路径快照（仅补空值，绝不改动既有值与对话内容）
             conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_ws_user_pinned ON workspaces(user_id, is_pinned DESC, pinned_at DESC)"
+                """
+                UPDATE chats
+                SET workspace_root = (
+                    SELECT w.root_path FROM workspaces w
+                    WHERE w.workspace_id = chats.workspace_id AND w.user_id = chats.user_id
+                )
+                WHERE (workspace_root IS NULL OR TRIM(workspace_root) = '')
+                  AND workspace_id IS NOT NULL
+                  AND TRIM(workspace_id) != ''
+                """
+            )
+
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_ws_user_pinned ON workspaces(user_id, is_pinned DESC, pinned_at DESC, created_at ASC)"
             )
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_chats_user_pinned ON chats(user_id, is_pinned DESC, updated_at DESC)"
@@ -274,26 +309,60 @@ class AppDatabase:
 
     # ---------------- 多会话与无损 item_json 管理 ----------------
 
+    @staticmethod
+    def _chat_has_messages_conn(conn: sqlite3.Connection, chat_id: str) -> bool:
+        row = conn.execute(
+            """
+            SELECT (
+                EXISTS (SELECT 1 FROM chat_items ci WHERE ci.chat_id = c.chat_id)
+                OR TRIM(COALESCE(c.history_json, '')) NOT IN ('', '[]')
+            ) AS has_msg
+            FROM chats c
+            WHERE c.chat_id = ?
+            """,
+            (chat_id,),
+        ).fetchone()
+        return bool(row and row["has_msg"])
+
+    def chat_has_messages(self, user_id: str, chat_id: str) -> bool:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT chat_id FROM chats WHERE user_id = ? AND chat_id = ?",
+                (user_id, chat_id),
+            ).fetchone()
+            if row is None:
+                return False
+            return self._chat_has_messages_conn(conn, chat_id)
+
     def create_chat(
         self,
         user_id: str,
         title: str = "新科研会话",
         mode: str = "chat",
         workspace_id: Optional[str] = None,
+        workspace_root: Optional[str] = None,
     ) -> dict[str, Any]:
         cid = f"chat_{uuid.uuid4().hex[:12]}"
         now = _utc_now()
         clean_ws = str(workspace_id).strip() if workspace_id and str(workspace_id).strip() else None
+        clean_root = _normalize_workspace_path(workspace_root)
         with self._connect() as conn:
+            if clean_ws and not clean_root:
+                ws_row = conn.execute(
+                    "SELECT root_path FROM workspaces WHERE user_id = ? AND workspace_id = ?",
+                    (user_id, clean_ws),
+                ).fetchone()
+                if ws_row is not None:
+                    clean_root = _normalize_workspace_path(str(ws_row["root_path"]))
             conn.execute(
                 """
                 INSERT INTO chats(
-                    chat_id, user_id, title, mode, workspace_id, is_pinned, pinned_at,
+                    chat_id, user_id, title, mode, workspace_id, workspace_root, is_pinned, pinned_at,
                     run_state_json, history_json, created_at, updated_at
                 )
-                VALUES (?, ?, ?, ?, ?, 0, NULL, '{}', '[]', ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, 0, NULL, '{}', '[]', ?, ?)
                 """,
-                (cid, user_id, title.strip() or "新科研会话", mode, clean_ws, now, now),
+                (cid, user_id, title.strip() or "新科研会话", mode, clean_ws, clean_root, now, now),
             )
         return {
             "chat_id": cid,
@@ -301,6 +370,8 @@ class AppDatabase:
             "title": title.strip() or "新科研会话",
             "mode": mode,
             "workspace_id": clean_ws,
+            "workspace_root": clean_root,
+            "has_messages": False,
             "is_pinned": False,
             "pinned_at": None,
             "created_at": now,
@@ -311,9 +382,24 @@ class AppDatabase:
         with self._connect() as conn:
             rows = conn.execute(
                 """
-                SELECT chat_id, user_id, title, mode, workspace_id, is_pinned, pinned_at, created_at, updated_at
-                FROM chats WHERE user_id = ?
-                ORDER BY is_pinned DESC, pinned_at DESC, updated_at DESC
+                SELECT
+                    c.chat_id,
+                    c.user_id,
+                    c.title,
+                    c.mode,
+                    c.workspace_id,
+                    c.workspace_root,
+                    c.is_pinned,
+                    c.pinned_at,
+                    c.created_at,
+                    c.updated_at,
+                    (
+                        EXISTS (SELECT 1 FROM chat_items ci WHERE ci.chat_id = c.chat_id)
+                        OR TRIM(COALESCE(c.history_json, '')) NOT IN ('', '[]')
+                    ) AS has_messages
+                FROM chats c
+                WHERE c.user_id = ?
+                ORDER BY c.is_pinned DESC, c.pinned_at DESC, c.updated_at DESC
                 """,
                 (user_id,),
             ).fetchall()
@@ -321,6 +407,7 @@ class AppDatabase:
         for r in rows:
             d = dict(r)
             d["is_pinned"] = bool(d.get("is_pinned"))
+            d["has_messages"] = bool(d.get("has_messages"))
             out.append(d)
         return out
 
@@ -338,13 +425,18 @@ class AppDatabase:
                 (1 if pinned else 0, now, user_id, chat_id),
             )
             updated = conn.execute(
-                "SELECT chat_id, user_id, title, mode, workspace_id, is_pinned, pinned_at, created_at, updated_at FROM chats WHERE chat_id = ?",
+                """
+                SELECT chat_id, user_id, title, mode, workspace_id, workspace_root, is_pinned, pinned_at, created_at, updated_at
+                FROM chats WHERE chat_id = ?
+                """,
                 (chat_id,),
             ).fetchone()
+            has_msg = self._chat_has_messages_conn(conn, chat_id)
         if updated is None:
             return None
         d = dict(updated)
         d["is_pinned"] = bool(d.get("is_pinned"))
+        d["has_messages"] = has_msg
         return d
 
     def set_chat_workspace(
@@ -352,27 +444,134 @@ class AppDatabase:
         user_id: str,
         chat_id: str,
         workspace_id: Optional[str],
+        *,
+        allow_locked: bool = False,
     ) -> Optional[dict[str, Any]]:
+        """更新会话归属项目目录；已有消息记录的旧对话默认严格锁死原目录，禁止迁移漂移。"""
         clean_ws = str(workspace_id).strip() if workspace_id and str(workspace_id).strip() else None
         with self._connect() as conn:
             row = conn.execute(
-                "SELECT chat_id FROM chats WHERE user_id = ? AND chat_id = ?",
+                "SELECT chat_id, workspace_id, workspace_root FROM chats WHERE user_id = ? AND chat_id = ?",
                 (user_id, chat_id),
             ).fetchone()
             if row is None:
                 return None
-            conn.execute(
-                "UPDATE chats SET workspace_id = ? WHERE user_id = ? AND chat_id = ?",
-                (clean_ws, user_id, chat_id),
-            )
+
+            cur_ws = str(row["workspace_id"]).strip() if row["workspace_id"] else None
+            cur_root = _normalize_workspace_path(row["workspace_root"])
+            has_msg = self._chat_has_messages_conn(conn, chat_id)
+
+            new_root: Optional[str] = None
+            if clean_ws is not None:
+                ws_row = conn.execute(
+                    "SELECT root_path FROM workspaces WHERE user_id = ? AND workspace_id = ?",
+                    (user_id, clean_ws),
+                ).fetchone()
+                if ws_row is not None:
+                    new_root = _normalize_workspace_path(str(ws_row["root_path"]))
+
+            if has_msg and not allow_locked:
+                if clean_ws is not None and clean_ws == cur_ws:
+                    # 幂等绑定原目录：仅补齐缺失的 workspace_root
+                    if not cur_root and new_root:
+                        conn.execute(
+                            "UPDATE chats SET workspace_root = ? WHERE user_id = ? AND chat_id = ?",
+                            (new_root, user_id, chat_id),
+                        )
+                elif (
+                    clean_ws is not None
+                    and cur_ws is None
+                    and cur_root
+                    and new_root
+                    and _workspace_path_key(cur_root) == _workspace_path_key(new_root)
+                ):
+                    # 卸载后重新挂载同一物理目录：允许无损恢复原 workspace_id
+                    conn.execute(
+                        "UPDATE chats SET workspace_id = ?, workspace_root = ? WHERE user_id = ? AND chat_id = ?",
+                        (clean_ws, new_root, user_id, chat_id),
+                    )
+                elif cur_ws is not None or cur_root is not None:
+                    raise ValueError("该对话已有消息记录，归属项目目录已锁定，不能移动到其他项目目录。")
+                else:
+                    conn.execute(
+                        "UPDATE chats SET workspace_id = ?, workspace_root = ? WHERE user_id = ? AND chat_id = ?",
+                        (clean_ws, new_root, user_id, chat_id),
+                    )
+            else:
+                conn.execute(
+                    "UPDATE chats SET workspace_id = ?, workspace_root = ? WHERE user_id = ? AND chat_id = ?",
+                    (clean_ws, new_root, user_id, chat_id),
+                )
+
             updated = conn.execute(
-                "SELECT chat_id, user_id, title, mode, workspace_id, is_pinned, pinned_at, created_at, updated_at FROM chats WHERE chat_id = ?",
+                """
+                SELECT chat_id, user_id, title, mode, workspace_id, workspace_root, is_pinned, pinned_at, created_at, updated_at
+                FROM chats WHERE chat_id = ?
+                """,
                 (chat_id,),
             ).fetchone()
         if updated is None:
             return None
         d = dict(updated)
         d["is_pinned"] = bool(d.get("is_pinned"))
+        d["has_messages"] = has_msg
+        return d
+
+    def lock_chat_workspace(
+        self,
+        user_id: str,
+        chat_id: str,
+        *,
+        workspace_id: Optional[str],
+        workspace_root: Optional[str],
+        allow_rebind_if_blank: bool = True,
+    ) -> Optional[dict[str, Any]]:
+        """在发送消息前原子对齐或锁定会话归属目录：空白新对话允许对齐目标目录，已有消息的旧对话绝不改写原归属。"""
+        clean_ws = str(workspace_id).strip() if workspace_id and str(workspace_id).strip() else None
+        clean_root = _normalize_workspace_path(workspace_root)
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT chat_id, workspace_id, workspace_root FROM chats WHERE user_id = ? AND chat_id = ?",
+                (user_id, chat_id),
+            ).fetchone()
+            if row is None:
+                return None
+
+            cur_ws = str(row["workspace_id"]).strip() if row["workspace_id"] else None
+            cur_root = _normalize_workspace_path(row["workspace_root"])
+            has_msg = self._chat_has_messages_conn(conn, chat_id)
+
+            if not has_msg and allow_rebind_if_blank:
+                conn.execute(
+                    "UPDATE chats SET workspace_id = ?, workspace_root = ? WHERE user_id = ? AND chat_id = ?",
+                    (clean_ws, clean_root, user_id, chat_id),
+                )
+            else:
+                next_ws = cur_ws
+                next_root = cur_root
+                if not next_root and clean_root:
+                    next_root = clean_root
+                if not next_ws and clean_ws:
+                    if not cur_root or (clean_root and _workspace_path_key(cur_root) == _workspace_path_key(clean_root)):
+                        next_ws = clean_ws
+                if next_ws != cur_ws or next_root != cur_root:
+                    conn.execute(
+                        "UPDATE chats SET workspace_id = ?, workspace_root = ? WHERE user_id = ? AND chat_id = ?",
+                        (next_ws, next_root, user_id, chat_id),
+                    )
+
+            updated = conn.execute(
+                """
+                SELECT chat_id, user_id, title, mode, workspace_id, workspace_root, is_pinned, pinned_at, created_at, updated_at
+                FROM chats WHERE chat_id = ?
+                """,
+                (chat_id,),
+            ).fetchone()
+        if updated is None:
+            return None
+        d = dict(updated)
+        d["is_pinned"] = bool(d.get("is_pinned"))
+        d["has_messages"] = has_msg
         return d
 
     def get_chat(self, chat_id: str, user_id: str) -> Optional[dict[str, Any]]:
@@ -403,16 +602,19 @@ class AppDatabase:
                     "created_at": str(it["created_at"]),
                 }
             )
+        parsed_history = json.loads(str(row["history_json"] or "[]"))
         return {
             "chat_id": str(row["chat_id"]),
             "user_id": str(row["user_id"]),
             "title": str(row["title"]),
             "mode": str(row["mode"]),
             "workspace_id": row["workspace_id"],
+            "workspace_root": row["workspace_root"] if "workspace_root" in row.keys() else None,
+            "has_messages": bool(parsed_items or parsed_history),
             "is_pinned": bool(row["is_pinned"]) if "is_pinned" in row.keys() else False,
             "pinned_at": row["pinned_at"] if "pinned_at" in row.keys() else None,
             "run_state": json.loads(str(row["run_state_json"] or "{}")),
-            "history": json.loads(str(row["history_json"] or "[]")),
+            "history": parsed_history,
             "items": parsed_items,
             "created_at": str(row["created_at"]),
             "updated_at": str(row["updated_at"]),
@@ -671,10 +873,11 @@ class AppDatabase:
         return enriched
 
     def list_workspaces(self, user_id: str) -> list[dict[str, Any]]:
+        """列出用户全部项目目录：仅按置顶与创建时间固定排序，切换激活项目时绝不跳动。"""
         default_mode = self.get_default_permission_mode(user_id)
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM workspaces WHERE user_id = ? ORDER BY is_pinned DESC, pinned_at DESC, is_active DESC, created_at ASC",
+                "SELECT * FROM workspaces WHERE user_id = ? ORDER BY is_pinned DESC, pinned_at DESC, created_at ASC, workspace_id ASC",
                 (user_id,),
             ).fetchall()
         return [self._enrich_workspace_row(dict(r), default_mode) for r in rows]
@@ -687,6 +890,22 @@ class AppDatabase:
                 (user_id, workspace_id),
             ).fetchone()
         return self._enrich_workspace_row(dict(row), default_mode) if row else None
+
+    def find_workspace_by_root(self, user_id: str, root_path: str) -> Optional[dict[str, Any]]:
+        """按规范化物理目录路径反查已挂载的工作区（Windows 大小写不敏感）。"""
+        target_key = _workspace_path_key(root_path)
+        if not target_key:
+            return None
+        default_mode = self.get_default_permission_mode(user_id)
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM workspaces WHERE user_id = ? ORDER BY created_at ASC, workspace_id ASC",
+                (user_id,),
+            ).fetchall()
+        for r in rows:
+            if _workspace_path_key(str(r["root_path"])) == target_key:
+                return self._enrich_workspace_row(dict(r), default_mode)
+        return None
 
     def set_workspace_pinned(
         self,
@@ -754,17 +973,21 @@ class AppDatabase:
 
     def register_workspace(self, user_id: str, *, name: str, root_path: str, activate: bool = True) -> dict[str, Any]:
         resolved = str(Path(root_path).resolve())
+        target_key = _workspace_path_key(resolved)
         default_mode = self.get_default_permission_mode(user_id)
         with self._connect() as conn:
-            dup = conn.execute(
-                "SELECT * FROM workspaces WHERE user_id = ? AND root_path = ?",
-                (user_id, resolved),
-            ).fetchone()
+            all_ws = conn.execute(
+                "SELECT * FROM workspaces WHERE user_id = ?",
+                (user_id,),
+            ).fetchall()
+            dup = next((r for r in all_ws if _workspace_path_key(str(r["root_path"])) == target_key), None)
             if dup is not None:
+                wid = str(dup["workspace_id"])
                 if activate:
                     conn.execute("UPDATE workspaces SET is_active = 0 WHERE user_id = ?", (user_id,))
-                    conn.execute("UPDATE workspaces SET is_active = 1 WHERE workspace_id = ?", (dup["workspace_id"],))
-                    dup = conn.execute("SELECT * FROM workspaces WHERE workspace_id = ?", (dup["workspace_id"],)).fetchone()
+                    conn.execute("UPDATE workspaces SET is_active = 1 WHERE workspace_id = ?", (wid,))
+                self._relink_detached_chats_conn(conn, user_id, wid, resolved)
+                dup = conn.execute("SELECT * FROM workspaces WHERE workspace_id = ?", (wid,)).fetchone()
                 return self._enrich_workspace_row(dict(dup), default_mode)  # type: ignore[arg-type]
 
             wid = f"ws_{uuid.uuid4().hex[:12]}"
@@ -778,9 +1001,40 @@ class AppDatabase:
                 """,
                 (wid, user_id, name.strip() or Path(resolved).name, resolved, 1 if activate else 0, now),
             )
+            self._relink_detached_chats_conn(conn, user_id, wid, resolved)
             row = conn.execute("SELECT * FROM workspaces WHERE workspace_id = ?", (wid,)).fetchone()
         assert row is not None
         return self._enrich_workspace_row(dict(row), default_mode)
+
+    @staticmethod
+    def _relink_detached_chats_conn(
+        conn: sqlite3.Connection,
+        user_id: str,
+        workspace_id: str,
+        resolved_root: str,
+    ) -> None:
+        """重新挂载曾卸载的项目目录时，将锁死该物理路径的历史会话自动恢复归属。"""
+        target_key = _workspace_path_key(resolved_root)
+        if not target_key:
+            return
+        orphan_rows = conn.execute(
+            """
+            SELECT chat_id, workspace_root FROM chats
+            WHERE user_id = ? AND (workspace_id IS NULL OR TRIM(workspace_id) = '')
+              AND workspace_root IS NOT NULL AND TRIM(workspace_root) != ''
+            """,
+            (user_id,),
+        ).fetchall()
+        matched_ids = [
+            str(r["chat_id"])
+            for r in orphan_rows
+            if _workspace_path_key(str(r["workspace_root"])) == target_key
+        ]
+        if matched_ids:
+            conn.executemany(
+                "UPDATE chats SET workspace_id = ?, workspace_root = ? WHERE user_id = ? AND chat_id = ?",
+                [(workspace_id, resolved_root, user_id, cid) for cid in matched_ids],
+            )
 
     def activate_workspace(self, user_id: str, workspace_id: str) -> Optional[dict[str, Any]]:
         default_mode = self.get_default_permission_mode(user_id)

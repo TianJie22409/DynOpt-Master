@@ -30,6 +30,8 @@ export interface ChatSummary {
   title: string;
   mode: "chat" | "solve";
   workspace_id?: string | null;
+  workspace_root?: string | null;
+  has_messages?: boolean;
   is_pinned?: boolean;
   pinned_at?: string | null;
   created_at?: string;
@@ -193,6 +195,7 @@ export interface WorkspaceRecord {
   is_active: boolean;
   is_pinned?: boolean;
   pinned_at?: string | null;
+  created_at?: string;
   permission_mode?: PermissionMode | null;
   effective_permission_mode?: PermissionMode;
   permission_source?: "settings" | "workspace";

@@ -208,17 +208,21 @@ def test_background_job_hitl_permissions_plan_mode_and_minimax_schema() -> None:
     d5 = evaluate_hitl_approval("start_background_job", {"command": "rm -rf /tmp/dangerous"}, policy=p_turbo)
     assert d5 is None
 
-    # 校验 Coordinator 与 Debugger 工具挂载、Plan 模式屏蔽与 MiniMax 兼容
+    # 校验后台长训练调度收拢到 Coder 与 Debugger，Coordinator 仅保留只读状态查询，Plan 模式屏蔽启动/取消
     team = build_research_team()
     coord_tools = {getattr(t, "name", ""): t for t in team.coordinator.tools}
+    coder_tools = {getattr(t, "name", ""): t for t in team.coder.tools}
     dbg_tools = {getattr(t, "name", ""): t for t in team.debugger.tools}
+    assert "get_background_job_status" in coord_tools
+    assert "start_background_job" not in coord_tools
+    assert "cancel_background_job" not in coord_tools
     for name in ("start_background_job", "get_background_job_status", "cancel_background_job"):
-        assert name in coord_tools, f"Coordinator 缺少工具 {name}"
+        assert name in coder_tools, f"Coder 缺少工具 {name}"
         assert name in dbg_tools, f"Debugger 缺少工具 {name}"
         assert name.isascii()
-        assert getattr(coord_tools[name], "strict_json_schema", False) is False
+        assert getattr(coder_tools[name], "strict_json_schema", False) is False
 
-    plan_tools = {getattr(t, "name", "") for t in filter_agent_tools(team.coordinator.tools, execution_mode="plan")}
+    plan_tools = {getattr(t, "name", "") for t in filter_agent_tools(team.coder.tools, execution_mode="plan")}
     assert "start_background_job" not in plan_tools
     assert "cancel_background_job" not in plan_tools
     assert "get_background_job_status" in plan_tools

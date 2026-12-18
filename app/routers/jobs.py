@@ -21,7 +21,12 @@ from fastapi.responses import StreamingResponse
 
 from app.routers.approvals import ApprovalBroker, UserOptionsBroker
 from app.routers.auth import get_current_user
-from app.routers.chats import _finalize_task_steps, run_kernel_stream_for_app
+from app.routers.chats import (
+    _finalize_task_steps,
+    build_interrupted_turn_history,
+    reconcile_chat_history_from_items,
+    run_kernel_stream_for_app,
+)
 from app.routers.models import resolve_user_model_selection
 from dynopt.context import RunState
 from dynopt.hitl import ApprovalRequest
@@ -242,7 +247,9 @@ async def run_autonomous_chat_turn(
     run_state.retrieval_scope_controlled = True
     run_state.execution_mode = execution_mode  # type: ignore[assignment]
     run_state.target_agent = target_agent
-    prev_history = list(chat.get("history") or [])
+    chat_workspace_id: Optional[str] = chat.get("workspace_id")
+    chat_workspace_root: Optional[str] = chat.get("workspace_root") or (record.cwd or None)
+    prev_history = reconcile_chat_history_from_items(list(chat.get("history") or []), list(chat.get("items") or []))
     custom_runner = getattr(app.state, "custom_runner", None)
 
     cancel_event = asyncio.Event()
@@ -256,6 +263,7 @@ async def run_autonomous_chat_turn(
         "reason": "",
         "autonomous": True,
         "job_id": record.job_id,
+        "cleanup_done": asyncio.Event(),
     }
     active_runs[chat_id] = run_entry
 
@@ -375,6 +383,9 @@ async def run_autonomous_chat_turn(
                 prev_history,
                 auto_approval_handler,
                 image_paths=[],
+                workspace_id=chat_workspace_id,
+                workspace_root=chat_workspace_root,
+                workspace_locked=bool(chat_workspace_id or chat_workspace_root),
                 model_config_id=model_config_id,
                 model_selection=model_selection,
                 reasoning_effort=reasoning_effort,
@@ -501,22 +512,37 @@ async def run_autonomous_chat_turn(
         db.append_item(chat_id, role="system", event_type="error", payload=err_ev)
         hub.publish(chat_id, err_ev)
     finally:
-        run_entry["accepting_inject"] = False
-        reset_active_job_context(job_ctx_token)
-        reset_user_options_handler(opts_token)
-        _flush_thinking()
-        if active_runs.get(chat_id) is run_entry:
-            active_runs.pop(chat_id, None)
-        if not completed_normally and cancel_event.is_set():
-            cancel_ev = {
-                "event_type": "cancelled",
-                "agent_name": "JobScheduler",
-                "stage": "已取消",
-                "content": "用户已打断后台任务自动续跑。",
-                "metadata": {"job_id": record.job_id, "autonomous_wakeup": True},
-            }
-            db.append_item(chat_id, role="system", event_type="cancelled", payload=cancel_ev)
-            hub.publish(chat_id, cancel_ev)
+        try:
+            run_entry["accepting_inject"] = False
+            reset_active_job_context(job_ctx_token)
+            reset_user_options_handler(opts_token)
+            _flush_thinking()
+            if active_runs.get(chat_id) is run_entry:
+                active_runs.pop(chat_id, None)
+            if not completed_normally and (cancel_event.is_set() or errored):
+                partial = "".join(text_chunks).strip()
+                state_summary = run_state.compact_summary()
+                interrupted_hist = build_interrupted_turn_history(
+                    prev_history,
+                    wakeup_msg,
+                    partial_text=partial,
+                    interrupt_reason="user_cancel" if cancel_event.is_set() else "error",
+                )
+                db.update_chat_state(chat_id, run_state=state_summary, history=interrupted_hist)
+            if not completed_normally and cancel_event.is_set():
+                cancel_ev = {
+                    "event_type": "cancelled",
+                    "agent_name": "JobScheduler",
+                    "stage": "已取消",
+                    "content": "用户已打断后台任务自动续跑。",
+                    "metadata": {"job_id": record.job_id, "autonomous_wakeup": True},
+                }
+                db.append_item(chat_id, role="system", event_type="cancelled", payload=cancel_ev)
+                hub.publish(chat_id, cancel_ev)
+        finally:
+            cleanup_ev = run_entry.get("cleanup_done")
+            if isinstance(cleanup_ev, asyncio.Event):
+                cleanup_ev.set()
 
 
 def attach_background_job_runtime(app: Any, *, logs_root: Optional[Path | str] = None) -> BackgroundJobManager:

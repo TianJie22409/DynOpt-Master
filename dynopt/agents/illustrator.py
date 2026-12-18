@@ -8,6 +8,8 @@ from agents import Agent
 
 from dynopt.agents.common import read_run_state, render_runtime_mode_block
 from dynopt.context import RunState
+from dynopt.hitl import HitlPolicy
+from dynopt.skills import list_local_skills, load_local_skill
 from dynopt.streaming import with_human_style
 from dynopt.tools.analysis import run_python_analysis
 from dynopt.tools.control_plots import (
@@ -22,8 +24,9 @@ from dynopt.tools.diagram import (
     render_pptx_to_png,
     run_diagram_script,
 )
+from dynopt.tools.document import read_document_file
 from dynopt.tools.interaction import ask_user_options
-from dynopt.tools.local_files import read_local_file
+from dynopt.tools.local_files import list_local_directory, read_local_file
 from dynopt.tools.nature_figure import (
     audit_nature_figure,
     list_nature_figure_resources,
@@ -33,7 +36,10 @@ from dynopt.tools.nature_figure import (
 from dynopt.tools.workspace import (
     inspect_file_outline,
     list_workspace_files,
+    make_edit_workspace_file_tool,
+    make_workspace_command_tool,
     read_workspace_file,
+    search_workspace_code,
 )
 
 ILLUSTRATOR_INSTRUCTIONS = r"""你是 DynOpt-Master 的学术绘图与框架图专员（Illustrator），掌管两类顶刊科研绘图能力，并与用户多轮共创精修：
@@ -78,7 +84,12 @@ def _build_illustrator_instructions(ctx: Any, _agent: Any) -> str:
     return build_illustrator_instructions(loaded_nature_figure_refs=loaded, state=state)
 
 
-def build_illustrator_agent(model) -> Agent[RunState]:
+def build_illustrator_agent(
+    model,
+    *,
+    hitl_policy: Optional[HitlPolicy] = None,
+) -> Agent[RunState]:
+    pol = hitl_policy or HitlPolicy()
     return Agent[RunState](
         name="Illustrator",
         instructions=_build_illustrator_instructions,
@@ -97,7 +108,14 @@ def build_illustrator_agent(model) -> Agent[RunState]:
             list_workspace_files,
             inspect_file_outline,
             read_workspace_file,
+            search_workspace_code,
+            make_edit_workspace_file_tool(pol),
+            make_workspace_command_tool(pol),
             read_local_file,
+            list_local_directory,
+            read_document_file,
+            list_local_skills,
+            load_local_skill,
             run_diagram_script,
             audit_framework_pptx,
             render_pptx_to_png,

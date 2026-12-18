@@ -6,6 +6,7 @@ import csv
 import io
 import json
 import mimetypes
+import os
 import re
 import unicodedata
 import urllib.parse
@@ -491,6 +492,25 @@ def _is_within_any(path: Path, roots: list[Path]) -> bool:
     return False
 
 
+def _is_indexed_knowledge_source(path: Path) -> bool:
+    """允许侧边栏只读预览已入库 RAG 文献的原始文件，即使原文件位于当前工作区之外。"""
+    try:
+        target_key = os.path.normcase(str(path.resolve()))
+        kb = get_default_knowledge_base()
+        for doc in kb.list_documents():
+            src = str(getattr(doc, "source_path", "") or "").strip()
+            if not src:
+                continue
+            try:
+                if os.path.normcase(str(Path(src).resolve())) == target_key:
+                    return True
+            except OSError:
+                continue
+    except Exception:
+        return False
+    return False
+
+
 def _assert_not_sensitive_file(path: Path) -> None:
     lower_name = path.name.lower()
     if (
@@ -969,7 +989,7 @@ def _resolve_preview_file(
 
     if p_obj.is_absolute():
         cand = p_obj.resolve()
-        if not _is_within_any(cand, allowed_roots):
+        if not _is_within_any(cand, allowed_roots) and not _is_indexed_knowledge_source(cand):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="安全拦截：仅允许预览当前项目工作区与科研产物/文献目录内的文件。",

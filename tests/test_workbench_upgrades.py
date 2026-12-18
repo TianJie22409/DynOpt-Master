@@ -582,10 +582,16 @@ def test_km_context_units_official_model_capabilities_and_composer_picker(tmp_pa
     _html, bundle_js, _bundle_css = _fetch_spa_bundle(client)
     assert "composerModelTrigger" in bundle_js
     assert "modelPickerPopover" in bundle_js
+    assert "modelPickerListPane" in bundle_js
+    assert "modelPickerConfigPane" in bundle_js
     assert "Thinking effort" in bundle_js
     assert "Context window" in bundle_js
     assert "mCtxNum" in bundle_js
     assert "mCtxUnit" in bundle_js
+    # 回归防抖门禁：底部锚定的双栏模型选择器绝不能退回 items-start，必须底部对齐 + 右栏定高隔离
+    assert "bottom-[calc(100%+8px)] left-0 z-40 flex items-start gap-2" not in bundle_js
+    assert "bottom-[calc(100%+8px)] left-0 z-40 flex origin-bottom-left items-end gap-2" in bundle_js
+    assert "h-[min(380px,calc(100vh-140px))] w-[256px] shrink-0 flex-col" in bundle_js
 
 
 def test_host_directory_browser_and_collapsible_left_right_rails(tmp_path: Path) -> None:
@@ -2419,16 +2425,18 @@ def test_stream_error_preserves_history_sliding_task_list_and_heartbeat(tmp_path
         for it in saved_after_2["items"]
     )
 
-    # 关键校验：429 报错后数据库 history 必须完好保留 Turn 1 的 2 条记录，绝不被 [] 覆盖
-    assert len(saved_after_2["history"]) == 2
+    # 关键校验：429 报错后数据库 history 必须完好保留 Turn 1（绝不被 [] 覆盖），并同时留存被打断的 Turn 2 请求以供「继续」承接
+    assert len(saved_after_2["history"]) == 4
     assert saved_after_2["history"][0]["content"] == "TURN_1_OK"
+    assert saved_after_2["history"][2]["content"] == "TURN_2_RATE_LIMIT"
 
-    # Turn 3：用户发「继续」，runner 必须收到完整历史而非 []
+    # Turn 3：用户发「继续」，runner 必须收到完整历史（含 Turn 1 与中断的 Turn 2）而非 []
     r3 = client.post(f"/api/chats/{chat_id}/stream", json={"message": "继续", "mode": "chat"})
     assert r3.status_code == 200
     assert len(turn_calls) == 3
-    assert len(turn_calls[2]) == 2
+    assert len(turn_calls[2]) == 4
     assert turn_calls[2][0]["content"] == "TURN_1_OK"
+    assert turn_calls[2][2]["content"] == "TURN_2_RATE_LIMIT"
 
     # 验证前端打包产物包含流式等待期的「模型推理规划中」提示
     _html, bundle_js, _css = _fetch_spa_bundle(client)

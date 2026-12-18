@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   BookOpen,
@@ -7,6 +7,7 @@ import {
   Database,
   Download,
   ExternalLink,
+  Eye,
   FileText,
   Layers,
   PauseCircle,
@@ -18,6 +19,7 @@ import {
   UploadCloud,
 } from "lucide-react";
 import { api, artifactUrl } from "@/lib/api";
+import type { FileLinkRequest } from "@/types";
 
 /* ===================== 1. Sandbox Runs & Figures ===================== */
 export const RunsPanel: React.FC<{ runs: any[]; onRefresh: () => void }> = ({ runs, onRefresh }) => (
@@ -256,12 +258,23 @@ export const PapersPanel: React.FC<{
 );
 
 /* ===================== 3. Literature Hybrid RAG Panel ===================== */
-export const RagPanel: React.FC<{ onUploaded: () => void; onToast: (msg: string) => void }> = ({
-  onUploaded,
-  onToast,
-}) => {
+function normalizeFsPathKey(p?: string | null): string {
+  return String(p || "")
+    .trim()
+    .replace(/\\/g, "/")
+    .toLowerCase();
+}
+
+export const RagPanel: React.FC<{
+  onUploaded: () => void;
+  onToast: (msg: string) => void;
+  onPreviewFile?: (req: FileLinkRequest) => void;
+  activePreviewPath?: string | null;
+}> = ({ onUploaded, onToast, onPreviewFile, activePreviewPath }) => {
   const [docs, setDocs] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
+  const [docFilter, setDocFilter] = useState("");
+  const [showAllDocs, setShowAllDocs] = useState(false);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<any[] | null>(null);
   const [belowInfo, setBelowInfo] = useState("");
@@ -269,6 +282,44 @@ export const RagPanel: React.FC<{ onUploaded: () => void; onToast: (msg: string)
   const [uploading, setUploading] = useState("");
   const [syncState, setSyncState] = useState<any>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  const activePreviewKey = normalizeFsPathKey(activePreviewPath);
+
+  const filteredDocs = useMemo(() => {
+    const q = docFilter.trim().toLowerCase();
+    if (!q) return docs;
+    return docs.filter(
+      (d) =>
+        String(d.title || "").toLowerCase().includes(q) ||
+        String(d.cite_key || "").toLowerCase().includes(q) ||
+        String(d.corpus_type || "").toLowerCase().includes(q) ||
+        String(d.file_type || "").toLowerCase().includes(q)
+    );
+  }, [docs, docFilter]);
+
+  const visibleDocs = useMemo(
+    () => (docFilter.trim() || showAllDocs ? filteredDocs : filteredDocs.slice(0, 200)),
+    [docFilter, filteredDocs, showAllDocs]
+  );
+
+  const handleOpenDocPreview = (doc: any, page?: number | null) => {
+    if (!onPreviewFile) return;
+    const src = String(doc?.source_path || "").trim();
+    if (doc?.file_exists === false) {
+      onToast(`原文件不存在或已移动：${src || doc.title || doc.cite_key}`);
+      return;
+    }
+    const target = src || (doc?.title ? `paper://${doc.title}` : doc?.cite_key ? `paper://${doc.cite_key}` : "");
+    if (!target) {
+      onToast("该文献缺少可预览的原文件路径");
+      return;
+    }
+    onPreviewFile({
+      target,
+      label: doc?.title || doc?.citation || doc?.cite_key,
+      page: page && page > 0 ? page : undefined,
+    });
+  };
 
   const loadDocs = async () => {
     try {
@@ -468,47 +519,171 @@ export const RagPanel: React.FC<{ onUploaded: () => void; onToast: (msg: string)
           {belowInfo && <div className="mt-3 text-[12.5px] text-[var(--accent)]">{belowInfo}</div>}
           {hits && hits.length > 0 && (
             <div className="mt-3 divide-y divide-[var(--border)]">
-              {hits.map((h, i) => (
-                <div key={i} className="py-2.5">
-                  <div className="flex items-center justify-between text-[12.5px] font-semibold text-[var(--ink)]">
-                    <span>{h.citation}</span>
-                    <span className="font-mono-code text-[11.5px] text-[var(--accent)]">{h.score}</span>
+              {hits.map((h, i) => {
+                const canOpen = Boolean(onPreviewFile && (h.source_path || h.cite_key));
+                return (
+                  <div
+                    key={i}
+                    onClick={() => canOpen && handleOpenDocPreview(h, h.page_num)}
+                    className={`py-2.5 ${
+                      canOpen ? "cursor-pointer rounded-lg px-2 -mx-2 transition-colors hover:bg-[var(--bg-subtle)]" : ""
+                    }`}
+                    title={canOpen ? "点击在右侧栏打开对应文献阅读" : undefined}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[12.5px] font-semibold text-[var(--ink)]">
+                      <span className="min-w-0 truncate">{h.citation}</span>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {canOpen && (
+                          <span className="inline-flex items-center gap-1 rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--accent)]">
+                            <Eye className="h-3 w-3" />
+                            {h.page_num ? `P.${h.page_num} 阅读` : "右侧阅读"}
+                          </span>
+                        )}
+                        <span className="font-mono-code text-[11.5px] text-[var(--accent)]">{h.score}</span>
+                      </div>
+                    </div>
+                    <div className="mt-1 text-[12px] text-[var(--ink-secondary)]">{h.snippet}</div>
                   </div>
-                  <div className="mt-1 text-[12px] text-[var(--ink-secondary)]">{h.snippet}</div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
 
         <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--bg-canvas)] shadow-[var(--shadow-card)]">
-          <div className="flex items-center gap-2 border-b border-[var(--border)] px-4 py-3 text-[13.5px] font-semibold text-[var(--ink)]">
-            <BookOpen className="h-4 w-4 text-[var(--accent)]" /> 已入库文献目录（{total} 篇）
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-3">
+            <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--ink)]">
+              <BookOpen className="h-4 w-4 text-[var(--accent)]" />
+              <span>已入库文献目录（{total} 篇）</span>
+              {onPreviewFile && (
+                <span className="hidden text-[11.5px] font-normal text-[var(--ink-muted)] sm:inline">
+                  · 点击任意文献在右侧栏打开阅读
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              {docFilter.trim() && (
+                <span className="text-[11.5px] text-[var(--ink-muted)]">
+                  匹配 {filteredDocs.length} / {total}
+                </span>
+              )}
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--ink-muted)]" />
+                <input
+                  value={docFilter}
+                  onChange={(e) => setDocFilter(e.target.value)}
+                  placeholder="筛选标题 / Cite Key..."
+                  className="h-7 w-48 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-subtle)] pl-7 pr-2.5 text-[12px] text-[var(--ink)] placeholder:text-[var(--ink-muted)] focus:border-[var(--accent-border)] focus:bg-[var(--bg-canvas)] focus:outline-none sm:w-56"
+                />
+              </div>
+            </div>
           </div>
-          <div className="quiet-scroll max-h-[340px]">
+          <div className="quiet-scroll max-h-[460px] overflow-x-auto">
             <table className="w-full border-collapse text-[12.5px]">
-              <thead className="sticky top-0 bg-[var(--bg-subtle)] text-[11.5px] text-[var(--ink-muted)]">
+              <thead className="sticky top-0 z-10 bg-[var(--bg-subtle)] text-[11.5px] text-[var(--ink-muted)]">
                 <tr>
                   <th className="border-b border-[var(--border)] px-3.5 py-2 text-left">Cite Key</th>
                   <th className="border-b border-[var(--border)] px-3.5 py-2 text-left">标题</th>
-                  <th className="border-b border-[var(--border)] px-3.5 py-2 text-left">分仓</th>
-                  <th className="border-b border-[var(--border)] px-3.5 py-2 text-left">类型</th>
-                  <th className="border-b border-[var(--border)] px-3.5 py-2 text-left">切块</th>
+                  <th className="border-b border-[var(--border)] px-3.5 py-2 text-left whitespace-nowrap">分仓</th>
+                  <th className="border-b border-[var(--border)] px-3.5 py-2 text-left whitespace-nowrap">类型</th>
+                  <th className="border-b border-[var(--border)] px-3.5 py-2 text-left whitespace-nowrap">切块</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
-                {docs.slice(0, 200).map((d) => (
-                  <tr key={d.cite_key} className="hover:bg-[var(--bg-subtle)]">
-                    <td className="px-3.5 py-2 font-mono-code text-[11.5px] text-[var(--accent)]">{d.cite_key}</td>
-                    <td className="px-3.5 py-2 text-[var(--ink)]">{d.title}</td>
-                    <td className="px-3.5 py-2 text-[var(--ink-secondary)]">{d.corpus_type}</td>
-                    <td className="px-3.5 py-2 text-[var(--ink-muted)]">{d.file_type}</td>
-                    <td className="px-3.5 py-2 font-mono-code text-[var(--ink-secondary)]">{d.chunk_count}</td>
+                {visibleDocs.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-8 text-center text-[12.5px] text-[var(--ink-muted)]">
+                      {docFilter.trim() ? "没有匹配的已入库文献" : "暂未录入文献，拖拽文件至上方或点击「同步本地目录」即可入库"}
+                    </td>
                   </tr>
-                ))}
+                ) : (
+                  visibleDocs.map((d) => {
+                    const isMissing = d.file_exists === false;
+                    const isReading = Boolean(
+                      activePreviewKey && d.source_path && normalizeFsPathKey(d.source_path) === activePreviewKey
+                    );
+                    const clickable = Boolean(onPreviewFile);
+                    return (
+                      <tr
+                        key={d.doc_id || d.cite_key}
+                        tabIndex={clickable ? 0 : undefined}
+                        role={clickable ? "button" : undefined}
+                        onClick={() => clickable && handleOpenDocPreview(d)}
+                        onKeyDown={(e) => {
+                          if (clickable && (e.key === "Enter" || e.key === " ")) {
+                            e.preventDefault();
+                            handleOpenDocPreview(d);
+                          }
+                        }}
+                        title={
+                          isMissing
+                            ? `原文件不存在或已移动：${d.source_path || d.title}`
+                            : clickable
+                              ? `点击在右侧栏打开阅读：${d.title}`
+                              : d.title
+                        }
+                        className={`group transition-colors ${
+                          clickable ? "cursor-pointer" : ""
+                        } ${
+                          isReading
+                            ? "bg-[var(--accent-soft)]"
+                            : "hover:bg-[var(--bg-subtle)]"
+                        } ${isMissing ? "opacity-55" : ""}`}
+                      >
+                        <td
+                          className="max-w-[170px] truncate px-3.5 py-2 font-mono-code text-[11.5px] text-[var(--accent)]"
+                          title={d.cite_key}
+                        >
+                          {d.cite_key}
+                        </td>
+                        <td className="min-w-[200px] px-3.5 py-2 text-[var(--ink)]">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className={isReading ? "font-medium text-[var(--accent)]" : ""}>
+                              {d.title}
+                            </span>
+                            {clickable && (
+                              <span
+                                className={`inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] transition-opacity ${
+                                  isReading
+                                    ? "border border-[var(--accent-border)] bg-[var(--bg-canvas)] font-medium text-[var(--accent)] opacity-100"
+                                    : isMissing
+                                      ? "text-[var(--ink-muted)] opacity-75"
+                                      : "border border-[var(--border)] bg-[var(--bg-canvas)] text-[var(--ink-secondary)] opacity-0 group-hover:opacity-100 group-focus:opacity-100"
+                                }`}
+                              >
+                                <Eye className="h-3 w-3" />
+                                <span>{isReading ? "阅读中" : isMissing ? "文件缺失" : "右侧阅读"}</span>
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="whitespace-nowrap px-3.5 py-2 text-[var(--ink-secondary)]">
+                          {d.corpus_type}
+                        </td>
+                        <td className="whitespace-nowrap px-3.5 py-2 uppercase text-[var(--ink-muted)]">
+                          {d.file_type}
+                        </td>
+                        <td className="whitespace-nowrap px-3.5 py-2 font-mono-code text-[var(--ink-secondary)]">
+                          {d.chunk_count}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
+          {!docFilter.trim() && !showAllDocs && filteredDocs.length > 200 && (
+            <div className="border-t border-[var(--border)] bg-[var(--bg-subtle)]/50 px-4 py-2 text-center">
+              <button
+                type="button"
+                onClick={() => setShowAllDocs(true)}
+                className="text-[12px] font-medium text-[var(--accent)] hover:underline"
+              >
+                展开全部已入库文献（还有 {filteredDocs.length - 200} 篇）
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

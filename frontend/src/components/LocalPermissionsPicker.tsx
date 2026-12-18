@@ -160,11 +160,11 @@ export const LocalPermissionsPicker: React.FC<LocalPermissionsPickerProps> = ({
   const posClass =
     placement === "up"
       ? align === "right"
-        ? "bottom-full right-0 mb-2"
-        : "bottom-full left-0 mb-2"
+        ? "bottom-full right-0 mb-2 origin-bottom-right"
+        : "bottom-full left-0 mb-2 origin-bottom-left"
       : align === "right"
-        ? "top-full right-0 mt-1.5"
-        : "top-full left-0 mt-1.5";
+        ? "top-full right-0 mt-1.5 origin-top-right"
+        : "top-full left-0 mt-1.5 origin-top-left";
 
   return (
     <div
@@ -299,7 +299,7 @@ export const LocalPermissionsPicker: React.FC<LocalPermissionsPickerProps> = ({
             })}
           </div>
 
-          <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] bg-[var(--bg-rail)] px-3 py-2 text-[11px] text-[var(--ink-muted)]">
+          <div className="flex min-h-[40px] items-center justify-between gap-2 border-t border-[var(--border)] bg-[var(--bg-rail)] px-3 py-2 text-[11px] text-[var(--ink-muted)]">
             <span className="truncate">
               {source === "settings"
                 ? `继承全局默认 · ${current.zhLabel}`

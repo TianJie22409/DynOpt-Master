@@ -50,21 +50,32 @@ def list_knowledge_documents(
 ) -> dict[str, Any]:
     kb = get_default_knowledge_base()
     docs = kb.list_documents()
-    return {
-        "status": "ok",
-        "total": len(docs),
-        "documents": [
+    items: list[dict[str, Any]] = []
+    for d in docs:
+        src = str(d.source_path or "").strip()
+        file_exists = False
+        if src:
+            try:
+                file_exists = Path(src).is_file()
+            except OSError:
+                file_exists = False
+        items.append(
             {
                 "doc_id": d.doc_id,
                 "cite_key": d.cite_key,
                 "title": d.title,
+                "source_path": src,
+                "file_exists": file_exists,
                 "corpus_type": d.corpus_type,
                 "file_type": d.file_type,
                 "chunk_count": d.chunk_count,
                 "updated_at": d.updated_at,
             }
-            for d in docs
-        ],
+        )
+    return {
+        "status": "ok",
+        "total": len(items),
+        "documents": items,
     }
 
 
@@ -135,6 +146,12 @@ def search_knowledge(
     kb = get_default_knowledge_base()
     corpus_arg = None if body.corpus_type == "all" else body.corpus_type
     resp = kb.search(body.query, top_k=body.top_k, corpus_type=corpus_arg)  # type: ignore[arg-type]
+    doc_paths: dict[str, str] = {}
+    if resp.hits:
+        try:
+            doc_paths = {d.cite_key: str(d.source_path or "").strip() for d in kb.list_documents()}
+        except Exception:
+            doc_paths = {}
     return {
         "status": "ok",
         "below_threshold": not resp.grounded,
@@ -143,6 +160,7 @@ def search_knowledge(
             {
                 "cite_key": h.cite_key,
                 "citation": h.citation,
+                "source_path": doc_paths.get(h.cite_key, ""),
                 "score": round(h.rerank_score, 4),
                 "section_path": h.section_path,
                 "page_num": h.page_num,

@@ -340,7 +340,15 @@ async def run_cli(model_override: str | None = None, *, disable_mcp: bool = Fals
                     render_event_to_console(ev, state_bag=bag)
                 continue
 
-            # 常规多轮对话：交由当前激活的 Agent（默认为 Coordinator，handoff 后可直连 Debugger / Illustrator / PaperWriter）
+            # 常规多轮对话：经零 Token 前置意图路由解析最合适的起始专员（高置信单领域直达，复合任务由 Coordinator 统筹）
+            active_agent, route_dec = team.resolve_starting_agent_with_route(
+                "auto",
+                active_agent_name=active_agent.name,
+                has_history=history is not None,
+                user_message=user_text,
+            )
+            if route_dec.auto_routed:
+                print(f"[自动意图路由 -> {active_agent.name}] {route_dec.reason}")
             run_input = user_text if history is None else history + [{"role": "user", "content": user_text}]
             bag = {"inline_text": False}
             async for ev in stream_agent_turn(

@@ -10,6 +10,7 @@ import {
   FolderInput,
   FolderOpen,
   FolderPlus,
+  Lock,
   LogOut,
   MessageSquare,
   PanelLeftClose,
@@ -181,7 +182,7 @@ export const LeftSessionDrawer: React.FC<LeftSessionDrawerProps> = ({
 
   const query = chatSearch.trim().toLowerCase();
 
-  // 排序后的全部项目（置顶项目始终排在前面）
+  // 排序后的全部项目（置顶项目按置顶时间排在前面，其余严格按创建时间固定，切换激活项绝不跳动）
   const sortedWorkspaces = useMemo(() => {
     return [...workspaces].sort((a, b) => {
       const pa = a.is_pinned ? 1 : 0;
@@ -192,7 +193,10 @@ export const LeftSessionDrawer: React.FC<LeftSessionDrawerProps> = ({
         const tb = b.pinned_at || "";
         if (ta !== tb) return tb.localeCompare(ta);
       }
-      return 0;
+      const ca = a.created_at || "";
+      const cb = b.created_at || "";
+      if (ca !== cb) return ca.localeCompare(cb);
+      return a.workspace_id.localeCompare(b.workspace_id);
     });
   }, [workspaces]);
 
@@ -350,7 +354,7 @@ export const LeftSessionDrawer: React.FC<LeftSessionDrawerProps> = ({
         <button
           type="button"
           title="在当前项目下新建科研会话"
-          onClick={() => onCreateChat(activeWorkspace?.workspace_id || null)}
+          onClick={() => onCreateChat()}
           className="btn-press flex h-8 flex-1 items-center gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2.5 text-[13px] font-medium text-[var(--ink)] hover:bg-[var(--bg-subtle)]"
         >
           <Plus strokeWidth={1.75} className="h-4 w-4 text-[var(--ink-secondary)]" />
@@ -754,7 +758,7 @@ export const LeftSessionDrawer: React.FC<LeftSessionDrawerProps> = ({
                   )}
                   <span>{ctxMenu.chat.is_pinned ? "取消置顶该会话" : "置顶该会话"}</span>
                 </button>
-                {activeWorkspace && ctxMenu.chat.workspace_id !== activeWorkspace.workspace_id && (
+                {!ctxMenu.chat.has_messages && activeWorkspace && ctxMenu.chat.workspace_id !== activeWorkspace.workspace_id && (
                   <button
                     type="button"
                     onClick={() => {
@@ -768,7 +772,7 @@ export const LeftSessionDrawer: React.FC<LeftSessionDrawerProps> = ({
                     <span className="truncate">归入当前项目（{activeWorkspace.name}）</span>
                   </button>
                 )}
-                {ctxMenu.chat.workspace_id && (
+                {!ctxMenu.chat.has_messages && ctxMenu.chat.workspace_id && (
                   <button
                     type="button"
                     onClick={() => {
@@ -781,6 +785,15 @@ export const LeftSessionDrawer: React.FC<LeftSessionDrawerProps> = ({
                     <X className="h-3.5 w-3.5 text-[var(--ink-secondary)]" />
                     <span>移出项目分组</span>
                   </button>
+                )}
+                {ctxMenu.chat.has_messages && (
+                  <div
+                    title={ctxMenu.chat.workspace_root || "已有消息记录，原项目目录已锁定"}
+                    className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[11.5px] text-[var(--ink-muted)]"
+                  >
+                    <Lock className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">已有消息，归属目录已锁定</span>
+                  </div>
                 )}
                 <div className="my-1 h-px bg-[var(--border)]" />
                 <button
